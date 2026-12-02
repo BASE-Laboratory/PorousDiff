@@ -2,11 +2,14 @@
 # Install PyTorch for ARM64 CUDA 12.8 first if creating a fresh venv:
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 #   pip install -r requirements-isambard.txt
-#   pip install -e .
+#   pip install --no-deps -e .
+#   pip install "git+https://github.com/BASE-Laboratory/OpenImpala.git@v5.2.0"
 
-monai>=1.4.0
-einops>=0.7.0
-numpy>=2.0.0
+basecoat @ git+https://github.com/BASE-Laboratory/basecoat.git@v0.3.0
+monai==1.6.2
+einops==0.8.2
+safetensors>=0.4.5
+numpy>=2.0.0,<3.0
 scipy>=1.13.0
 scikit-image>=0.24.0
 tifffile>=2024.5.0

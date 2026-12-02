@@ -12,6 +12,7 @@ from scipy.ndimage import distance_transform_edt, label
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 from scipy.stats import ks_2samp, wasserstein_distance
+from skimage.measure import marching_cubes, mesh_surface_area
 
 CAUCHY_CROFTON_3D_FACTOR: float = 2.0 / 3.0
 
@@ -29,11 +30,41 @@ def solid_fraction(volume: np.ndarray) -> float:
     return float(vol.mean())
 
 
+def marching_cubes_surface_area(mask: np.ndarray, voxel_size: float = 1.0) -> float:
+    """Compute interior interfacial specific surface area (`1 / voxel_size`) via 3D marching cubes.
+
+    Edge-pads `mask` by 1 voxel and clips vertices to `[0.5, N + 0.5] * voxel_size` so
+    interfaces intersecting the volume box extend cleanly to box walls without adding
+    artificial end-cap area on cut fibres. Unlike the `2/3` Cauchy-Crofton factor,
+    marching cubes does not assume 3D angular isotropy.
+    """
+    if voxel_size <= 0:
+        raise ValueError("voxel_size must be positive")
+    b = np.asarray(mask, dtype=bool)
+    if b.ndim != 3:
+        raise ValueError(f"Expected 3D volume (Z, Y, X), got shape {b.shape}")
+    if not np.any(b) or np.all(b):
+        return 0.0
+
+    d, h, w = b.shape
+    vox = float(voxel_size)
+    padded = np.pad(b.astype(np.float32), 1, mode="edge")
+    verts, faces, _, _ = marching_cubes(padded, level=0.5, spacing=(vox, vox, vox))
+    verts[:, 0] = np.clip(verts[:, 0], 0.5 * vox, (d + 0.5) * vox)
+    verts[:, 1] = np.clip(verts[:, 1], 0.5 * vox, (h + 0.5) * vox)
+    verts[:, 2] = np.clip(verts[:, 2], 0.5 * vox, (w + 0.5) * vox)
+    area = float(mesh_surface_area(verts, faces))
+    return area / (float(b.size) * (vox**3))
+
+
 def specific_surface_area(volume: np.ndarray, voxel_size: float = 1.0) -> dict[str, float]:
     """Compute exposed pore-solid interfacial area per unit volume (`1 / voxel_size`).
 
-    Returns both raw Manhattan voxel face counts (`ssa_total`) and the isotropic 3D
-    Cauchy–Crofton `2/3`-corrected interfacial area (`ssa_total_cc`).
+    Returns:
+      - `ssa_total`: raw Manhattan voxel face density,
+      - `ssa_total_cc`: `2/3`-corrected isotropic Cauchy–Crofton estimate (matches `OpenImpala`),
+      - `ssa_total_mc`: anisotropy-aware 3D marching-cubes estimate (primary for compressed felt),
+      - `ssa_mc_over_cc_ratio`: `ssa_total_mc / ssa_total_cc` quantifying felt anisotropy bias.
     """
     if voxel_size <= 0:
         raise ValueError("voxel_size must be positive")
@@ -47,9 +78,13 @@ def specific_surface_area(volume: np.ndarray, voxel_size: float = 1.0) -> dict[s
     total_faces = faces_z + faces_y + faces_x
     scale = n_voxels * voxel_size
     ssa_raw = total_faces / scale
+    ssa_cc = ssa_raw * CAUCHY_CROFTON_3D_FACTOR
+    ssa_mc = marching_cubes_surface_area(vol > 0, voxel_size=voxel_size)
     return {
         "ssa_total": ssa_raw,
-        "ssa_total_cc": ssa_raw * CAUCHY_CROFTON_3D_FACTOR,
+        "ssa_total_cc": ssa_cc,
+        "ssa_total_mc": ssa_mc,
+        "ssa_mc_over_cc_ratio": float(ssa_mc / ssa_cc) if ssa_cc > 1e-12 else 1.0,
         "ssa_z": faces_z / scale,
         "ssa_y": faces_y / scale,
         "ssa_x": faces_x / scale,
@@ -103,6 +138,7 @@ def directional_chord_metrics(volume: np.ndarray, phase: int = 0) -> dict[str, f
     mean_x = float(cx.mean()) if cx.size else 0.0
     inplane = 0.5 * (mean_x + mean_y)
     anisotropy = float(inplane / mean_z) if mean_z > 1e-6 else 0.0
+    xy_ratio = float(mean_x / mean_y) if mean_y > 1e-6 else (1.0 if mean_x <= 1e-6 else 0.0)
 
     prefix = "pore" if phase == 0 else "solid"
     return {
@@ -110,6 +146,7 @@ def directional_chord_metrics(volume: np.ndarray, phase: int = 0) -> dict[str, f
         f"{prefix}_chord_y": mean_y,
         f"{prefix}_chord_x": mean_x,
         f"{prefix}_anisotropy_xy_over_z": anisotropy,
+        f"{prefix}_inplane_x_over_y": xy_ratio,
     }
 
 
@@ -139,27 +176,51 @@ def directional_two_point_correlation(
     return curves
 
 
-def connectivity_and_percolation(volume: np.ndarray) -> dict[str, float]:
-    """3D 6-connected solid network integrity and directional pore percolation."""
+def _build_3d_connectivity_struct(connectivity: int) -> np.ndarray:
+    if connectivity == 6:
+        struct = np.zeros((3, 3, 3), dtype=np.uint8)
+        struct[1, 1, :] = 1
+        struct[1, :, 1] = 1
+        struct[:, 1, 1] = 1
+        return struct
+    if connectivity == 26:
+        return np.ones((3, 3, 3), dtype=np.uint8)
+    raise ValueError(f"connectivity must be 6 or 26, got {connectivity}")
+
+
+def _largest_component_fraction(mask: np.ndarray, struct: np.ndarray) -> float:
+    total = int(np.count_nonzero(mask))
+    if total == 0:
+        return 0.0
+    lbl, n_comp = label(mask, structure=struct)
+    if n_comp == 0:
+        return 0.0
+    counts = np.bincount(lbl.ravel())[1:]
+    return float(counts.max() / total)
+
+
+def connectivity_and_percolation(
+    volume: np.ndarray,
+    solid_connectivity: int = 6,
+) -> dict[str, float]:
+    """3D solid network integrity (`6`-connected PDE face-flux & `26`-connected vertex) and pore percolation.
+
+    `solid_connected_fraction` uses `solid_connectivity` (default `6`, matching 7-point face-flux
+    finite-difference PDE solvers in `OpenImpala`), while both `solid_connected_fraction_6` and
+    `solid_connected_fraction_26` are always reported explicitly for Hub compatibility.
+    """
+    if solid_connectivity not in (6, 26):
+        raise ValueError(f"solid_connectivity must be 6 or 26, got {solid_connectivity}")
     vol = validate_binary_volume(volume)
-    struct6 = np.zeros((3, 3, 3), dtype=np.uint8)
-    struct6[1, 1, :] = 1
-    struct6[1, :, 1] = 1
-    struct6[:, 1, 1] = 1
+    struct6 = _build_3d_connectivity_struct(6)
+    struct26 = _build_3d_connectivity_struct(26)
 
-    # Solid network connectivity
-    total_solid = int(vol.sum())
-    if total_solid == 0:
-        largest_solid_frac = 0.0
-    else:
-        solid_labels, n_solid = label(vol == 1, structure=struct6)
-        if n_solid == 0:
-            largest_solid_frac = 0.0
-        else:
-            counts = np.bincount(solid_labels.ravel())[1:]
-            largest_solid_frac = float(counts.max() / total_solid)
+    solid_mask = vol == 1
+    frac6 = _largest_component_fraction(solid_mask, struct6)
+    frac26 = _largest_component_fraction(solid_mask, struct26)
+    primary_solid = frac6 if solid_connectivity == 6 else frac26
 
-    # Pore percolation across opposite faces
+    # Pore percolation across opposite faces (6-connected face-flux consistent with DiffusionFD)
     pore_labels, _ = label(vol == 0, structure=struct6)
 
     def _spans(lbl_a: np.ndarray, lbl_b: np.ndarray) -> float:
@@ -168,7 +229,9 @@ def connectivity_and_percolation(volume: np.ndarray) -> dict[str, float]:
         return 1.0 if (a & b) else 0.0
 
     return {
-        "solid_connected_fraction": largest_solid_frac,
+        "solid_connected_fraction": primary_solid,
+        "solid_connected_fraction_6": frac6,
+        "solid_connected_fraction_26": frac26,
         "pore_percolates_z": _spans(pore_labels[0, :, :], pore_labels[-1, :, :]),
         "pore_percolates_y": _spans(pore_labels[:, 0, :], pore_labels[:, -1, :]),
         "pore_percolates_x": _spans(pore_labels[:, :, 0], pore_labels[:, :, -1]),
@@ -354,20 +417,26 @@ def _count_tpb_edges_along_axis(vol: np.ndarray, axis: int) -> int:
     return int(np.count_nonzero(has0 & has1 & has2))
 
 
-def multiphase_interfacial_metrics(volume: np.ndarray, voxel_size: float = 1.0) -> dict[str, float]:
+def multiphase_interfacial_metrics(
+    volume: np.ndarray,
+    voxel_size: float = 1.0,
+    solid_connectivity: int = 6,
+) -> dict[str, float]:
     """Compute 3-phase coated-electrode electrochemical descriptors (`0=pore, 1=carbon, 2=coating`).
 
     Returns:
       - `carbon_fraction`, `coating_fraction`, `coating_to_carbon_ratio`
-      - `ssa_pore_coating`, `ssa_pore_coating_cc`: Electrochemically Active Surface Area (EASA, 1/voxel_size)
-      - `ssa_pore_carbon`, `ssa_pore_carbon_cc`: Bare carbon-electrolyte surface area (1/voxel_size)
-      - `ssa_carbon_coating`, `ssa_carbon_coating_cc`: Electronic collector/coating contact area (1/voxel_size)
-      - `tpb_density`: Triple-Phase Boundary length per unit volume (1/voxel_size^2)
-      - `wired_coating_fraction`: Fraction of active coating electrically wired to Z boundaries
+      - `ssa_pore_coating`, `ssa_pore_coating_cc`, `ssa_pore_coating_mc`: Electrochemically Active Surface Area (`1/voxel_size`)
+      - `ssa_pore_carbon`, `ssa_pore_carbon_cc`, `ssa_pore_carbon_mc`: Bare carbon-electrolyte surface area (`1/voxel_size`)
+      - `ssa_carbon_coating`, `ssa_carbon_coating_cc`, `ssa_carbon_coating_mc`: Collector/coating contact area (`1/voxel_size`)
+      - `tpb_density`: Triple-Phase Boundary length per unit volume (`1/voxel_size^2`)
+      - `wired_coating_fraction`, `wired_coating_fraction_6`, `wired_coating_fraction_26`: Active coating electrically wired to Z boundaries
       - `specific_z_pinch_excess`: Z-contact probability divided by `solid_fraction^2`
     """
     if voxel_size <= 0:
         raise ValueError("voxel_size must be positive")
+    if solid_connectivity not in (6, 26):
+        raise ValueError(f"solid_connectivity must be 6 or 26, got {solid_connectivity}")
     vol = np.asarray(volume, dtype=np.uint8)
     if vol.ndim != 3:
         raise ValueError(f"Expected 3D volume (Z, Y, X), got shape {vol.shape}")
@@ -395,25 +464,26 @@ def multiphase_interfacial_metrics(volume: np.ndarray, voxel_size: float = 1.0) 
     )
     tpb_density = float(tpb_edges) / (n_voxels * (voxel_size**2))
 
-    # Electrical percolation of active coating via 6-connected solid backbone (phase >= 1) to Z=0 or Z=D-1
+    # Electrical percolation of active coating via solid backbone (phase >= 1) to Z=0 or Z=D-1
     total_coat = int(np.count_nonzero(vol == 2))
-    if total_coat == 0:
-        wired_frac = 0.0
-    else:
-        struct6 = np.zeros((3, 3, 3), dtype=np.uint8)
-        struct6[1, 1, :] = 1
-        struct6[1, :, 1] = 1
-        struct6[:, 1, 1] = 1
-        solid_lbl, _ = label(vol >= 1, structure=struct6)
+    solid_mask = vol >= 1
+
+    def _wired_fraction_for(conn: int) -> float:
+        if total_coat == 0:
+            return 0.0
+        st_el = _build_3d_connectivity_struct(conn)
+        solid_lbl, _ = label(solid_mask, structure=st_el)
         boundary_ids = (set(np.unique(solid_lbl[0, :, :])) | set(np.unique(solid_lbl[-1, :, :]))) - {0}
         if not boundary_ids:
-            wired_frac = 0.0
-        else:
-            wired_mask = np.isin(solid_lbl, list(boundary_ids)) & (vol == 2)
-            wired_frac = float(np.count_nonzero(wired_mask) / total_coat)
+            return 0.0
+        wired_mask = np.isin(solid_lbl, list(boundary_ids)) & (vol == 2)
+        return float(np.count_nonzero(wired_mask) / total_coat)
+
+    wired_frac_6 = _wired_fraction_for(6)
+    wired_frac_26 = _wired_fraction_for(26)
+    wired_frac = wired_frac_6 if solid_connectivity == 6 else wired_frac_26
 
     # 3D compressive pinch-point & solid contact coordination (links to K11 DIAD XRD microstrain)
-    solid_mask = vol >= 1
     z_solid_faces = int(np.count_nonzero(solid_mask[1:, :, :] & solid_mask[:-1, :, :]))
     z_pinch_density = float(z_solid_faces) / area_norm
     n_z_pairs = max(1, (vol.shape[0] - 1) * vol.shape[1] * vol.shape[2])
@@ -445,18 +515,33 @@ def multiphase_interfacial_metrics(volume: np.ndarray, voxel_size: float = 1.0) 
     ssa_pc = _pair_faces(0, 2)
     ssa_pcarb = _pair_faces(0, 1)
     ssa_cc = _pair_faces(1, 2)
+
+    # Exact 3-phase marching-cubes interfacial partition via phase-boundary inclusion-exclusion:
+    # A_0 = A_01 + A_02, A_1 = A_01 + A_12, A_2 = A_02 + A_12
+    a0_mc = marching_cubes_surface_area(vol == 0, voxel_size=voxel_size)
+    a1_mc = marching_cubes_surface_area(vol == 1, voxel_size=voxel_size)
+    a2_mc = marching_cubes_surface_area(vol == 2, voxel_size=voxel_size) if total_coat > 0 else 0.0
+    ssa_pc_mc = max(0.0, 0.5 * (a0_mc + a2_mc - a1_mc)) if total_coat > 0 else 0.0
+    ssa_pcarb_mc = max(0.0, 0.5 * (a0_mc + a1_mc - a2_mc))
+    ssa_cc_mc = max(0.0, 0.5 * (a1_mc + a2_mc - a0_mc)) if total_coat > 0 else 0.0
+
     return {
         "carbon_fraction": carbon_frac,
         "coating_fraction": coat_frac,
         "coating_to_carbon_ratio": coat_frac / max(carbon_frac, 1e-8) if coat_frac > 0 else 0.0,
         "ssa_pore_coating": ssa_pc,
         "ssa_pore_coating_cc": ssa_pc * CAUCHY_CROFTON_3D_FACTOR,
+        "ssa_pore_coating_mc": ssa_pc_mc,
         "ssa_pore_carbon": ssa_pcarb,
         "ssa_pore_carbon_cc": ssa_pcarb * CAUCHY_CROFTON_3D_FACTOR,
+        "ssa_pore_carbon_mc": ssa_pcarb_mc,
         "ssa_carbon_coating": ssa_cc,
         "ssa_carbon_coating_cc": ssa_cc * CAUCHY_CROFTON_3D_FACTOR,
+        "ssa_carbon_coating_mc": ssa_cc_mc,
         "tpb_density": tpb_density,
         "wired_coating_fraction": wired_frac,
+        "wired_coating_fraction_6": wired_frac_6,
+        "wired_coating_fraction_26": wired_frac_26,
         "z_pinch_contact_density": z_pinch_density,
         "specific_z_pinch_excess": specific_z_pinch_excess,
         "coating_pinch_fraction": coat_pinch_frac,
@@ -464,7 +549,11 @@ def multiphase_interfacial_metrics(volume: np.ndarray, voxel_size: float = 1.0) 
     }
 
 
-def evaluate_volume_physics(volume: np.ndarray, voxel_size: float = 1.0) -> dict[str, float]:
+def evaluate_volume_physics(
+    volume: np.ndarray,
+    voxel_size: float = 1.0,
+    solid_connectivity: int = 6,
+) -> dict[str, float]:
     """Compute the full scalar physics validation suite on a single 3D binary volume."""
     vol = validate_binary_volume(volume)
     sf = solid_fraction(vol)
@@ -475,21 +564,32 @@ def evaluate_volume_physics(volume: np.ndarray, voxel_size: float = 1.0) -> dict
     metrics.update(specific_surface_area(vol, voxel_size=voxel_size))
     metrics.update(directional_chord_metrics(vol, phase=0))
     metrics.update(directional_chord_metrics(vol, phase=1))
-    metrics.update(connectivity_and_percolation(vol))
+    metrics.update(connectivity_and_percolation(vol, solid_connectivity=solid_connectivity))
     metrics.update(euler_characteristic_3d(vol, voxel_size=voxel_size))
     metrics.update(pore_throat_radius_metrics(vol, voxel_size=voxel_size))
     metrics["geodesic_tortuosity_z"] = geodesic_pore_tortuosity(vol, axis=0)
     metrics["geodesic_tortuosity_y"] = geodesic_pore_tortuosity(vol, axis=1)
     metrics["geodesic_tortuosity_x"] = geodesic_pore_tortuosity(vol, axis=2)
-    metrics["geodesic_solid_tortuosity_z"] = geodesic_pore_tortuosity(1 - vol, axis=0)
+    metrics["geodesic_solid_tortuosity_z"] = geodesic_pore_tortuosity(1 - vol, axis=0, connectivity=26)
+    metrics["geodesic_solid_tortuosity_z_6"] = geodesic_pore_tortuosity(1 - vol, axis=0, connectivity=6)
     return metrics
 
 
-def evaluate_multiphase_physics(volume: np.ndarray, voxel_size: float = 1.0) -> dict[str, float]:
+def evaluate_multiphase_physics(
+    volume: np.ndarray,
+    voxel_size: float = 1.0,
+    solid_connectivity: int = 6,
+) -> dict[str, float]:
     """Compute combined pore-transport + 3-phase electrochemical metrics on `{0, 1, 2}` volumes."""
     vol = np.asarray(volume, dtype=np.uint8)
-    metrics = evaluate_volume_physics(vol >= 1, voxel_size=voxel_size)
-    metrics.update(multiphase_interfacial_metrics(vol, voxel_size=voxel_size))
+    metrics = evaluate_volume_physics(
+        vol >= 1, voxel_size=voxel_size, solid_connectivity=solid_connectivity
+    )
+    metrics.update(
+        multiphase_interfacial_metrics(
+            vol, voxel_size=voxel_size, solid_connectivity=solid_connectivity
+        )
+    )
     return metrics
 
 

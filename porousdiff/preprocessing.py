@@ -462,13 +462,16 @@ def strip_partial_volume_carbon_halo(
 ) -> np.ndarray:
     """Remove thin partial-volume phase-`1` blur shells wrapping phase-`2` coating at pore boundaries.
 
-    Paganin phase retrieval and optical PSF blur cause sharp `pore (0) <-> high-Z coating (2)`
-    interfaces to pass continuously through `(delta_carbon, delta_coating]`, creating a fake
-    1-2 px phase-`1` ("carbon") rind that artificially zeroes direct `0-2` EASA. Eroding `labels == 1`
-    with a `3x3` structuring element isolates the spine of genuine carbon fibres (`>= 3 px` diameter)
-    so real fibres and their `0-1-2` triple-phase boundaries stay protected while fake partial-volume
-    rinds are reassigned across `0.5 * (delta_carbon + delta_coating)`.
+    Supports both **3D volumes `(Z, Y, X)`** (using an isotropic `3 x 3 x 3` structuring element so
+    through-plane `Z` interfaces are treated identically to in-plane `X, Y`) and **2D slices `(Y, X)`**
+    (for single-slice preview diagnostics). Eroding `labels == 1` isolates genuine carbon-fibre spines
+    (`>= 3 px` diameter) so real fibres and their `0-1-2` triple-phase boundaries stay protected while
+    partial-volume rinds are reassigned across `0.5 * (delta_carbon + delta_coating)`.
     """
+    if labels.ndim not in (2, 3) or delta.shape != labels.shape:
+        raise ValueError(
+            f"Expected matching 2D or 3D labels/delta shapes, got {labels.shape} vs {delta.shape}"
+        )
     if halo_px < 1:
         return labels
     carb = labels == 1
@@ -477,7 +480,7 @@ def strip_partial_volume_carbon_halo(
         return labels
 
     pore = labels == 0
-    struct3 = np.ones((3, 3), dtype=bool)
+    struct3 = np.ones((3,) * labels.ndim, dtype=bool)
     iters = int(halo_px)
 
     core_carbon = binary_erosion(carb, structure=struct3, iterations=1)
@@ -499,6 +502,151 @@ def strip_partial_volume_carbon_halo(
     return cleaned
 
 
+def encode_slice_multiphase_for_3d_halo(
+    image: np.ndarray,
+    delta_carbon: float,
+    delta_coating: float,
+    roi_mask: np.ndarray | None = None,
+    sigma: float = 32.0,
+) -> np.ndarray:
+    """Encode a 2D slice into compact `uint8` `{0: pore, 1: low-carbon, 3: high-carbon, 2: coating}`.
+
+    Splits `delta_carbon < delta <= delta_coating` at `0.5 * (delta_carbon + delta_coating)` inside
+    a single `uint8` byte so streaming 3D slabs can apply exact 3D `strip_partial_volume_carbon_halo`
+    with `3 x 3 x 3` structuring elements without buffering `float32` `delta` stacks in RAM.
+    """
+    delta, _, _ = compute_pore_referenced_delta(image, roi_mask=roi_mask, sigma=sigma)
+    mid_02 = 0.5 * (float(delta_carbon) + float(delta_coating))
+    encoded = np.zeros(image.shape, dtype=np.uint8)
+    encoded[delta > delta_carbon] = 1
+    encoded[(delta >= mid_02) & (delta <= delta_coating)] = 3
+    encoded[delta > delta_coating] = 2
+    if roi_mask is not None:
+        encoded = np.where(roi_mask, encoded, 0).astype(np.uint8)
+    return encoded
+
+
+def strip_partial_volume_carbon_halo_from_encoded(
+    encoded_volume: np.ndarray,
+    halo_px: int = 1,
+) -> np.ndarray:
+    """Apply exact 3D (`3 x 3 x 3`) halo cleanup to an encoded `{0, 1, 2, 3}` volume, returning `{0, 1, 2}`."""
+    if encoded_volume.ndim != 3:
+        raise ValueError(f"Expected 3D encoded volume, got shape {encoded_volume.shape}")
+    if halo_px < 1:
+        out = encoded_volume.copy()
+        out[out == 3] = 1
+        return out
+
+    carb = (encoded_volume == 1) | (encoded_volume == 3)
+    coat = encoded_volume == 2
+    if not (np.any(carb) and np.any(coat)):
+        out = encoded_volume.copy()
+        out[out == 3] = 1
+        return out
+
+    pore = encoded_volume == 0
+    struct3 = np.ones((3, 3, 3), dtype=bool)
+    iters = int(halo_px)
+
+    core_carbon = binary_erosion(carb, structure=struct3, iterations=1)
+    if np.any(core_carbon):
+        protected_carbon = binary_dilation(core_carbon, structure=struct3, iterations=iters + 1) & carb
+    else:
+        protected_carbon = np.zeros_like(carb)
+
+    near_coat = binary_dilation(coat, structure=struct3, iterations=iters + 1)
+    near_pore = binary_dilation(pore, structure=struct3, iterations=iters + 1)
+    suspect_halo = carb & near_coat & near_pore & (~protected_carbon)
+
+    cleaned = encoded_volume.copy()
+    if np.any(suspect_halo):
+        cleaned[suspect_halo & (encoded_volume == 3)] = 2
+        cleaned[suspect_halo & (encoded_volume == 1)] = 0
+    cleaned[cleaned == 3] = 1
+    return cleaned
+
+
+def segment_volume_multiphase(
+    volume: np.ndarray,
+    delta_carbon: float = 5500.0,
+    delta_coating: float | None = None,
+    roi_mask: np.ndarray | None = None,
+    sigma: float = 32.0,
+    strip_halo_px: int = 1,
+) -> np.ndarray:
+    """Segment a 3D XCT stack `(Z, Y, X)` into `{0, 1, 2}` using isotropic 3D `3 x 3 x 3` halo stripping."""
+    vol = np.asarray(volume)
+    if vol.ndim != 3:
+        raise ValueError(f"Expected 3D volume (Z, Y, X), got shape {vol.shape}")
+    if delta_coating is None:
+        return np.stack(
+            [
+                segment_slice_calibrated(
+                    vol[z], delta_threshold=delta_carbon, roi_mask=roi_mask, sigma=sigma
+                )[0]
+                for z in range(vol.shape[0])
+            ],
+            axis=0,
+        )
+    if strip_halo_px <= 0:
+        return np.stack(
+            [
+                segment_slice_multiphase(
+                    vol[z],
+                    delta_carbon=delta_carbon,
+                    delta_coating=delta_coating,
+                    roi_mask=roi_mask,
+                    sigma=sigma,
+                    strip_halo_px=0,
+                )[0]
+                for z in range(vol.shape[0])
+            ],
+            axis=0,
+        )
+    encoded_stack = np.stack(
+        [
+            encode_slice_multiphase_for_3d_halo(
+                vol[z],
+                delta_carbon=delta_carbon,
+                delta_coating=delta_coating,
+                roi_mask=roi_mask,
+                sigma=sigma,
+            )
+            for z in range(vol.shape[0])
+        ],
+        axis=0,
+    )
+    return strip_partial_volume_carbon_halo_from_encoded(encoded_stack, halo_px=strip_halo_px)
+
+
+def audit_halo_anisotropy_preservation(
+    raw_labels: np.ndarray,
+    cleaned_labels: np.ndarray,
+) -> dict[str, float]:
+    """Quantify solid & pore `XY/Z` chord anisotropy drift before vs. after 3D halo cleanup."""
+    from porousdiff.metrics import directional_chord_metrics
+
+    raw_b = np.asarray(raw_labels) >= 1
+    cln_b = np.asarray(cleaned_labels) >= 1
+    m_raw_s = directional_chord_metrics(raw_b, phase=1)
+    m_cln_s = directional_chord_metrics(cln_b, phase=1)
+    m_raw_p = directional_chord_metrics(raw_b, phase=0)
+    m_cln_p = directional_chord_metrics(cln_b, phase=0)
+    s_raw = float(m_raw_s["solid_anisotropy_xy_over_z"])
+    s_cln = float(m_cln_s["solid_anisotropy_xy_over_z"])
+    p_raw = float(m_raw_p["pore_anisotropy_xy_over_z"])
+    p_cln = float(m_cln_p["pore_anisotropy_xy_over_z"])
+    return {
+        "solid_anisotropy_raw": s_raw,
+        "solid_anisotropy_cleaned": s_cln,
+        "solid_anisotropy_rel_drift": abs(s_cln - s_raw) / max(s_raw, 1e-6),
+        "pore_anisotropy_raw": p_raw,
+        "pore_anisotropy_cleaned": p_cln,
+        "pore_anisotropy_rel_drift": abs(p_cln - p_raw) / max(p_raw, 1e-6),
+    }
+
+
 def segment_slice_multiphase(
     image: np.ndarray,
     delta_carbon: float = 5500.0,
@@ -510,6 +658,8 @@ def segment_slice_multiphase(
     """Segment a 2D XCT slice into `{0: pore, 1: carbon_fiber, 2: active_coating}`.
 
     When `delta_coating is None`, behaves identically to 2-phase `segment_slice_calibrated`.
+    Note: for 3D patch extraction, prefer `segment_volume_multiphase` / `encode_slice_multiphase_for_3d_halo`
+    so halo cleanup uses an isotropic `3 x 3 x 3` structuring element across Z as well as XY.
     """
     if delta_carbon <= 0:
         raise ValueError("delta_carbon must be positive")

@@ -121,10 +121,25 @@ def compute_transport_and_fom_record(
     openimpala_metrics: Mapping[str, float] | None = None,
     voxel_size_um: float = 1.0,
     strain_z: float | None = None,
-    use_cauchy_crofton_ssa: bool = True,
+    ssa_mode: str = "marching_cubes",
+    use_cauchy_crofton_ssa: bool | None = None,
     tpb_ribbon_weight: float = 0.0,
 ) -> dict[str, float]:
-    """Compute ionic, electronic, hydraulic, kinetic, and constriction observables for a 3D realization."""
+    """Compute ionic, electronic, hydraulic, kinetic, and constriction observables for a 3D realization.
+
+    Defaults `ssa_mode` to `'marching_cubes'` (anisotropy-aware 3D triangulation) rather than the
+    isotropic `'cauchy_crofton'` `2/3` factor, while reporting `active_wired_interface_mc`,
+    `active_wired_interface_cc`, and `active_wired_interface_raw` side by side.
+    """
+    if use_cauchy_crofton_ssa is not None:
+        eff_ssa_mode = "cauchy_crofton" if use_cauchy_crofton_ssa else "raw"
+    else:
+        eff_ssa_mode = ssa_mode
+    if eff_ssa_mode not in ("marching_cubes", "cauchy_crofton", "raw"):
+        raise ValueError(
+            f"ssa_mode must be 'marching_cubes', 'cauchy_crofton', or 'raw', got {eff_ssa_mode!r}"
+        )
+
     sf = float(phys_metrics.get("solid_fraction", 0.0))
     porosity = float(phys_metrics.get("porosity", max(0.0, 1.0 - sf)))
     coat_frac = float(phys_metrics.get("coating_fraction", 0.0))
@@ -197,24 +212,34 @@ def compute_transport_and_fom_record(
     xy_vals = [v for v in (kx, ky) if v > 0.0]
     perm_ck_xy_um2 = float(np.mean(xy_vals)) if xy_vals else perm_ck_um2
 
-    # 4. Electrochemically active wired interfacial density (1/um; pure 2D Cauchy-Crofton default)
+    # 4. Electrochemically active wired interfacial density (1/um; marching-cubes default)
     ssa_coat_raw = float(phys_metrics.get("ssa_pore_coating", 0.0))
     ssa_coat_cc = float(
         phys_metrics.get("ssa_pore_coating_cc", ssa_coat_raw * CAUCHY_CROFTON_3D_FACTOR)
     )
+    ssa_coat_mc = float(phys_metrics.get("ssa_pore_coating_mc", ssa_coat_cc))
     tpb = float(phys_metrics.get("tpb_density", 0.0))
     ssa_total_raw = float(phys_metrics.get("ssa_total", 0.0))
     ssa_total_cc = float(
         phys_metrics.get("ssa_total_cc", ssa_total_raw * CAUCHY_CROFTON_3D_FACTOR)
     )
+    ssa_total_mc = float(phys_metrics.get("ssa_total_mc", ssa_total_cc))
     tpb_add = float(tpb_ribbon_weight) * vox_safe * tpb * wired_frac
     if is_coated:
         active_interface_raw = float(ssa_coat_raw * wired_frac + tpb_add)
         active_interface_cc = float(ssa_coat_cc * wired_frac + tpb_add)
+        active_interface_mc = float(ssa_coat_mc * wired_frac + tpb_add)
     else:
         active_interface_raw = float(ssa_total_raw * solid_conn)
         active_interface_cc = float(ssa_total_cc * solid_conn)
-    active_interface = active_interface_cc if use_cauchy_crofton_ssa else active_interface_raw
+        active_interface_mc = float(ssa_total_mc * solid_conn)
+
+    if eff_ssa_mode == "marching_cubes":
+        active_interface = active_interface_mc
+    elif eff_ssa_mode == "cauchy_crofton":
+        active_interface = active_interface_cc
+    else:
+        active_interface = active_interface_raw
 
     raw_sz = strain_z if strain_z is not None else phys_metrics.get("strain_z", float("nan"))
     strain_val = float(raw_sz) if (raw_sz is not None and np.isfinite(raw_sz)) else float("nan")
@@ -230,6 +255,7 @@ def compute_transport_and_fom_record(
         "permeability_ck_um2": perm_ck_um2,
         "permeability_ck_xy_um2": perm_ck_xy_um2,
         "active_wired_interface": active_interface,
+        "active_wired_interface_mc": active_interface_mc,
         "active_wired_interface_cc": active_interface_cc,
         "active_wired_interface_raw": active_interface_raw,
         "wired_coating_fraction": wired_frac if is_coated else solid_conn,
@@ -301,6 +327,7 @@ def evaluate_newman_asr_curve(
     r_ct_ohm_cm2: float = 2.5,
     r_mt_ohm_cm2: float = 0.05,
     r_contact_base_ohm_cm2: float = 0.04,
+    contact_mode: str = "heuristic_pinch",
     pump_penalty_ohm_cm2_um2_cm: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Evaluate dimensional 1D Newman & Tobias porous-electrode ASR (`Ohm * cm^2`) on `grid_loads`.
@@ -310,8 +337,13 @@ def evaluate_newman_asr_curve(
     (or uniaxial solid-conservation `L_0 * phi_s,min / phi_s(sigma)` when `strain_z` is absent),
     analytical 1D porous-electrode transmission-line polarization `R_tl(sigma)`, thickness-scaled
     Nernst electrolyte salt-depletion concentration resistance `R_mt(sigma)`, clamping contact
-    resistance `R_contact(sigma)`, and optional in-plane hydraulic pumping sensitivity `R_pump(sigma)`.
+    resistance `R_contact(sigma)` (`contact_mode` in `{'heuristic_pinch', 'constant', 'zero'}`),
+    and optional in-plane hydraulic pumping sensitivity `R_pump(sigma)`.
     """
+    if contact_mode not in ("heuristic_pinch", "constant", "zero"):
+        raise ValueError(
+            f"contact_mode must be 'heuristic_pinch', 'constant', or 'zero', got {contact_mode!r}"
+        )
     l0_cm = max(float(uncompressed_thickness_cm), 1e-3)
     ref_sf = float(max(np.min(solid_frac), 1e-3))
 
@@ -366,7 +398,12 @@ def evaluate_newman_asr_curve(
         ) / (rs_b**1.5)
 
     r_mt = r_mt_ohm_cm2 * (l_cm / l0_cm) / np.maximum(d_g, 1e-6)
-    r_contact = r_contact_base_ohm_cm2 / np.maximum(sf_g + 2.0 * zp_g, 0.02)
+    if contact_mode == "heuristic_pinch":
+        r_contact = r_contact_base_ohm_cm2 / np.maximum(sf_g + 2.0 * zp_g, 0.02)
+    elif contact_mode == "constant":
+        r_contact = np.full_like(grid_loads, float(r_contact_base_ohm_cm2), dtype=np.float64)
+    else:
+        r_contact = np.zeros_like(grid_loads, dtype=np.float64)
     if pump_penalty_ohm_cm2_um2_cm > 0.0:
         r_pump = pump_penalty_ohm_cm2_um2_cm / np.maximum(k_g * l_cm, 1e-4)
     else:
@@ -573,6 +610,27 @@ def find_optimal_clamping_pressure(
             **reg_params,
         }
 
+    contact_resistance_sensitivity: dict[str, dict[str, float]] = {}
+    for c_mode in ("heuristic_pinch", "constant", "zero"):
+        c_asr_g, _ = evaluate_newman_asr_curve(
+            loads_arr,
+            mean_d_eff,
+            mean_sigma,
+            mean_active,
+            mean_sf,
+            mean_perm_xy,
+            mean_zpinch,
+            mean_strain,
+            grid_loads,
+            uncompressed_thickness_cm=uncompressed_thickness_cm,
+            contact_mode=c_mode,
+        )
+        c_idx = int(np.argmin(c_asr_g))
+        contact_resistance_sensitivity[c_mode] = {
+            "optimal_load_asr": round(float(grid_loads[c_idx]), 6),
+            "min_asr_ohm_cm2": round(float(c_asr_g[c_idx]), 6),
+        }
+
     # Non-parametric bootstrap across realizations at each discrete load
     rng = np.random.default_rng(seed)
     boot_opt_loads: list[float] = []
@@ -708,10 +766,14 @@ def find_optimal_clamping_pressure(
 
     return {
         "estimator_mode": estimator_mode,
+        "specimen_sample_size_note": (
+            "n = 1 physical specimen punch per compression series; bootstrap CIs quantify within-specimen "
+            "spatial patch and realization variance only (DLS K11 DIAD repeat scan serves as external specimen check)."
+        ),
         "uncertainty_note": (
-            "Bootstrap CIs quantify within-scan spatial patch variance; discrete scan spacing bounds sub-grid "
-            "localization (see grid_spacing_halfwidth); continuum parameter sensitivity is reported in "
-            "weight_sensitivity and newman_asr.regime_sensitivity."
+            "Bootstrap CIs quantify within-scan spatial patch variance (n = 1 specimen per series); discrete scan "
+            "spacing bounds sub-grid localization (see grid_spacing_halfwidth); continuum parameter sensitivity is "
+            "reported in weight_sensitivity, newman_asr.regime_sensitivity, and newman_asr.contact_resistance_sensitivity."
         ),
         "optimal_load": round(opt_load, 6),
         "nearest_discrete_load": round(near_fom_lv, 6),
@@ -734,10 +796,10 @@ def find_optimal_clamping_pressure(
             "cell_architecture": "static_swagelok_coin_pouch",
             "parameter_note": (
                 "1D Newman-Tobias porous-electrode ASR for static Swagelok/coin/pouch cells (not parameter-free; "
-                "pump_penalty=0 default; parameterized by bulk conductivities kappa_0, sigma_0, interfacial kinetics "
-                "R_ct, thickness-scaled Nernst mass-transport R_mt, and clamping contact resistance; see regime_sensitivity)."
+                "conditional on assumed kappa_0, sigma_0, R_ct, Nernst R_mt, and uncalibrated clamping contact "
+                "form; see regime_sensitivity and contact_resistance_sensitivity)."
             ),
-            "kinetic_area_convention": "cauchy_crofton_2_3",
+            "kinetic_area_convention": "marching_cubes",
             "uncompressed_thickness_cm": float(uncompressed_thickness_cm),
             "optimal_load_asr": round(opt_load_asr, 6),
             "nearest_discrete_load_asr": round(near_asr_lv, 6),
@@ -749,6 +811,7 @@ def find_optimal_clamping_pressure(
             "asr_ci95_low_ohm_cm2": [float(x) for x in asr_ci_low],
             "asr_ci95_high_ohm_cm2": [float(x) for x in asr_ci_high],
             "regime_sensitivity": regime_sensitivity,
+            "contact_resistance_sensitivity": contact_resistance_sensitivity,
         },
         "discrete_points": discrete_rows,
         "continuous_curve": {

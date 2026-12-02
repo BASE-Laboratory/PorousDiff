@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from porousdiff.data import default_project_root, resolve_material_id
+from porousdiff.data import default_project_root, resolve_checkpoint_path, resolve_material_id
 from porousdiff.io import export_volume_ome_zarr, load_volume_array
 from porousdiff.metrics import (
     evaluate_multiphase_physics,
@@ -35,10 +35,9 @@ from porousdiff.metrics import (
     export_openimpala_tiff,
 )
 from porousdiff.models import (
-    ContinuousLoadConditionedUNet,
-    EMAModel,
     build_noise_scheduler,
-    infer_use_ordinal_material_channel,
+    build_trained_unet_from_payload,
+    load_checkpoint_payload,
 )
 from porousdiff.virtual_compression import (
     check_load_extrapolation,
@@ -138,62 +137,34 @@ def main() -> None:
     else:
         raise RuntimeError("CUDA GPU required (pass --allow-cpu for local CPU testing).")
 
-    ckpt_dir = args.output_root / "checkpoints" / args.experiment
-    ckpt_path = (
-        args.checkpoint
-        if args.checkpoint is not None
-        else (
-            ckpt_dir / "best_val.pth"
-            if (ckpt_dir / "best_val.pth").is_file()
-            else ckpt_dir / "latest.pth"
+    ckpt_path = resolve_checkpoint_path(args.output_root, args.experiment, args.checkpoint)
+    if ckpt_path is None:
+        raise FileNotFoundError(
+            f"Checkpoint not found for experiment={args.experiment!r} (requested={args.checkpoint})"
         )
-    )
-    if not ckpt_path.is_file():
-        raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
 
     source_vol, loaded_vox_um = _load_input_volume(args.input)
 
-    saved = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    cfg = saved["config"]
-    patch_size = int(cfg.get("patch_size", 96))
-    num_phases = int(cfg.get("num_phases", 2))
-    num_materials = int(cfg.get("num_materials", 1))
-    ref_vox = float(cfg.get("ref_voxel_size_um", 1.0))
+    saved = load_checkpoint_payload(ckpt_path, map_location="cpu")
+    cfg = saved["config"]  # type: ignore[assignment]
+    patch_size = int(cfg.get("patch_size", 96))  # type: ignore[union-attr]
+    num_phases = int(cfg.get("num_phases", 2))  # type: ignore[union-attr]
+    num_materials = int(cfg.get("num_materials", 1))  # type: ignore[union-attr]
+    ref_vox = float(cfg.get("ref_voxel_size_um", 1.0))  # type: ignore[union-attr]
     vox_um = (
         args.voxel_size_um
         if args.voxel_size_um > 0
         else (loaded_vox_um if loaded_vox_um is not None else ref_vox)
     )
-    unit_label = "kPa" if bool(cfg.get("use_stress_kpa", False)) else "mV/V"
+    unit_label = "kPa" if bool(cfg.get("use_stress_kpa", False)) else "mV/V"  # type: ignore[union-attr]
 
-    model = ContinuousLoadConditionedUNet(
-        channels=cfg["channels"],
-        attention_levels=cfg["attention_levels"],
-        num_res_blocks=int(cfg["num_res_blocks"]),
-        norm_num_groups=int(cfg["norm_groups"]),
-        load_min=float(cfg["load_min"]),
-        load_max=float(cfg["load_max"]),
-        use_flash_attention=(device.type == "cuda"),
-        conditioning_mode=str(cfg.get("conditioning_mode", "multiscale_fourier")),
-        num_phases=num_phases,
-        num_materials=num_materials,
-        ref_voxel_size_um=ref_vox,
-        use_ordinal_material_channel=infer_use_ordinal_material_channel(saved),
-        cfg_mode=str(cfg.get("cfg_mode", "all")),
-    ).to(device)
-    if "ema" in saved:
-        ema = EMAModel(model)
-        ema.load_state_dict(saved["ema"])
-        active_model = ema.shadow_model.to(device).eval()
-    else:
-        model.load_state_dict(saved["model"])
-        active_model = model.eval()
+    active_model, _ = build_trained_unet_from_payload(saved, device=device, prefer_ema=True)
 
     scheduler = build_noise_scheduler(
         sampler="ddim",
-        num_train_timesteps=int(cfg["timesteps"]),
-        schedule=str(cfg["schedule"]),
-        prediction_type=str(cfg["prediction_type"]),
+        num_train_timesteps=int(cfg["timesteps"]),  # type: ignore[index]
+        schedule=str(cfg["schedule"]),  # type: ignore[index]
+        prediction_type=str(cfg["prediction_type"]),  # type: ignore[index]
     )
 
     target_loads = [float(x.strip()) for x in args.target_loads.split(",") if x.strip()]

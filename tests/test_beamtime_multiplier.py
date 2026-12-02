@@ -388,6 +388,7 @@ def test_end_to_end_beamtime_multiplier_cli(tmp_path: Path) -> None:
     assert bm_report["tio2_anode_0p028mVV"]["is_heldout"] is True
     assert set(bm_report["tio2_anode_0p028mVV"]["methods"].keys()) == {
         "noop_uncompressed",
+        "affine_z_squash_pchip",
         "affine_z_squash",
         "pillar_pore_deletion",
         "porousdiff_fewshot",

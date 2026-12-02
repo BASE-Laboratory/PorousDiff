@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import random
 import re
 import signal
@@ -35,13 +36,20 @@ from porousdiff.data import (
     LoadConditionedPatchDataset,
     MultiElectrodePatchDataset,
     capture_rng_states,
+    decode_channels_to_phases,
     default_project_root,
     resolve_manifest_state_subset,
     resolve_scan_load_value,
     restore_rng_states,
 )
 from porousdiff.losses import PhysicsInformedDiffusionLoss, reconstruct_x0
-from porousdiff.models import ContinuousLoadConditionedUNet, EMAModel, build_noise_scheduler
+from porousdiff.metrics import directional_two_point_correlation
+from porousdiff.models import (
+    ContinuousLoadConditionedUNet,
+    EMAModel,
+    build_noise_scheduler,
+    save_ema_safetensors,
+)
 from porousdiff.preprocessing import parse_load_value
 
 DEFAULT_CARBON_STATES = {
@@ -169,8 +177,8 @@ def load_manifest_specs(
 def validate_resume_config(saved_cfg: dict[str, object], current_cfg: dict[str, object]) -> None:
     """Prevent held-out state leakage or load-unit drift when auto-resuming a checkpoint."""
     mismatches: list[str] = []
-    for key in ("use_stress_kpa", "num_phases", "num_materials"):
-        if saved_cfg.get(key) != current_cfg.get(key):
+    for key in ("use_stress_kpa", "num_phases", "num_materials", "conditioning_mode"):
+        if key in saved_cfg and saved_cfg.get(key) != current_cfg.get(key):
             mismatches.append(f"{key}: saved={saved_cfg.get(key)!r} vs current={current_cfg.get(key)!r}")
 
     for list_key in ("heldout_states", "include_states"):
@@ -215,6 +223,106 @@ def atomic_torch_save(payload: dict[str, object], target: Path) -> None:
     tmp.replace(target)
 
 
+def compute_lr_multiplier(
+    step: int,
+    total_steps: int,
+    schedule_kind: str,
+    warmup_steps: int,
+    min_lr_ratio: float,
+) -> float:
+    """Compute warmup + cosine (or constant) learning-rate multiplier at 0-based `step`."""
+    if schedule_kind == "constant" or total_steps <= 1:
+        return 1.0
+    eff_warmup = max(0, min(int(warmup_steps), total_steps // 5))
+    if eff_warmup > 0 and step < eff_warmup:
+        return float(step + 1) / float(eff_warmup)
+    if total_steps <= eff_warmup + 1:
+        return 1.0
+    progress = min(1.0, max(0.0, float(step - eff_warmup) / float(total_steps - eff_warmup)))
+    cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
+    return float(min_lr_ratio + (1.0 - min_lr_ratio) * cosine)
+
+
+@torch.no_grad()
+def evaluate_sample_validation_score(
+    ema_model: ContinuousLoadConditionedUNet,
+    val_loader: DataLoader,
+    num_train_timesteps: int,
+    schedule: str,
+    prediction_type: str,
+    ddim_steps: int,
+    max_samples: int,
+    guidance_scale: float,
+    use_amp: bool,
+    amp_dtype: torch.dtype,
+    seed: int,
+) -> dict[str, float]:
+    """Generate a few DDIM samples on validation loads to score solid fraction & S2(r) directly."""
+    device = next(ema_model.parameters()).device
+    ddim = build_noise_scheduler(
+        sampler="ddim",
+        num_train_timesteps=num_train_timesteps,
+        schedule=schedule,
+        prediction_type=prediction_type,
+    )
+    ddim.set_timesteps(max(4, int(ddim_steps)), device=device)
+
+    first_batch = next(iter(val_loader))
+    if len(first_batch) == 4:
+        imgs, lds, mats, voxs = first_batch
+        mats = mats[:max_samples].to(device)
+        voxs = voxs[:max_samples].to(device)
+    else:
+        imgs, lds = first_batch
+        mats, voxs = None, None
+    imgs = imgs[:max_samples].to(device)
+    lds = lds[:max_samples].to(device)
+    n = int(imgs.shape[0])
+
+    gen = torch.Generator(device=device).manual_seed(int(seed))
+    cur = torch.randn(imgs.shape, generator=gen, device=device, dtype=torch.float32)
+    for ts in ddim.timesteps:
+        t_int = int(ts)
+        t_batch = torch.full((n,), t_int, device=device, dtype=torch.long)
+        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
+            pred = ema_model.forward_cfg(
+                cur,
+                t_batch,
+                lds,
+                guidance_scale=guidance_scale,
+                material_ids=mats,
+                voxel_sizes=voxs,
+            )
+        step_out = ddim.step(pred.float(), t_int, cur, generator=gen)[0]
+        cur = torch.nan_to_num(step_out, nan=0.0, posinf=1.0, neginf=-1.0)
+
+    pred_phases = decode_channels_to_phases(cur.float().cpu().numpy(), enforce_solid_support=True)
+    real_phases = decode_channels_to_phases(imgs.float().cpu().numpy(), enforce_solid_support=True)
+
+    sf_errs: list[float] = []
+    s2_errs: list[float] = []
+    max_lag = max(2, min(16, pred_phases.shape[1] // 2))
+    for p_v, r_v in zip(pred_phases, real_phases):
+        sf_errs.append(abs(float((p_v >= 1).mean()) - float((r_v >= 1).mean())))
+        c_p = directional_two_point_correlation(p_v >= 1, max_lag=max_lag)
+        c_r = directional_two_point_correlation(r_v >= 1, max_lag=max_lag)
+        dz = float(np.sqrt(np.mean((c_p["s2_z"] - c_r["s2_z"]) ** 2)))
+        dxy = float(
+            np.sqrt(
+                np.mean((0.5 * (c_p["s2_x"] + c_p["s2_y"]) - 0.5 * (c_r["s2_x"] + c_r["s2_y"])) ** 2)
+            )
+        )
+        s2_errs.append(0.5 * (dz + dxy))
+
+    sf_mae = float(np.mean(sf_errs))
+    s2_rmse = float(np.mean(s2_errs))
+    return {
+        "sample_sf_mae": round(sf_mae, 6),
+        "sample_s2_rmse": round(s2_rmse, 6),
+        "sample_composite_score": round(sf_mae + s2_rmse, 6),
+    }
+
+
 def main() -> None:
     proj_root = default_project_root()
     parser = argparse.ArgumentParser(
@@ -255,7 +363,18 @@ def main() -> None:
     parser.add_argument(
         "--conditioning-mode",
         default="multiscale_fourier",
-        choices=["multiscale_fourier", "legacy_crossattn"],
+        choices=["multiscale_fourier", "smooth_mlp", "legacy_crossattn"],
+    )
+    parser.add_argument(
+        "--fourier-max-period",
+        type=float,
+        default=1.5,
+        help="Maximum sinusoidal half-period multiple in [-1, 1] (default 1.5 avoids both sparse-load hash memorization and pi endpoint aliasing; legacy=16.0)",
+    )
+    parser.add_argument(
+        "--use-z-coord-channel",
+        action="store_true",
+        help="Concatenate normalized Z-elevation ramp [-1, 1] to capture continuous plunger-to-base compaction gradients",
     )
     parser.add_argument("--timesteps", type=int, default=1000)
     parser.add_argument("--cfg-drop-prob", type=float, default=0.10)
@@ -276,7 +395,21 @@ def main() -> None:
     parser.add_argument("--support-weight", type=float, default=0.05)
     parser.add_argument("--loading-weight", type=float, default=0.05)
 
-    parser.add_argument("--epochs", type=int, default=100)
+    parser.add_argument("--epochs", type=int, default=100, help="Epoch cap when --max-train-steps is 0")
+    parser.add_argument(
+        "--max-train-steps",
+        type=int,
+        default=0,
+        help="Total optimizer-step budget across the full training run (overrides epoch count so campaign cost is scan-count invariant)",
+    )
+    parser.add_argument(
+        "--lr-schedule",
+        choices=["auto", "cosine", "constant"],
+        default="auto",
+        help="Learning rate schedule ('auto' uses warmup + cosine decay when --max-train-steps > 0 or --epochs > 1)",
+    )
+    parser.add_argument("--warmup-steps", type=int, default=200, help="Linear LR warmup optimizer steps")
+    parser.add_argument("--min-lr-ratio", type=float, default=0.05, help="Final cosine LR floor as fraction of --lr")
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--grad-accum", type=int, default=2)
     parser.add_argument("--lr", type=float, default=1e-4)
@@ -285,9 +418,19 @@ def main() -> None:
     parser.add_argument("--num-workers", type=int, default=2)
     parser.add_argument("--no-augment", action="store_true")
     parser.add_argument(
+        "--allow-z-flip",
+        action="store_true",
+        help="Enable Z-axis reflection augmentation (disabled by default to preserve plunger-to-base compaction gradients)",
+    )
+    parser.add_argument(
         "--no-z-flip",
         action="store_true",
-        help="Disable Z-axis reflection augmentation when plunger-vs-base compaction is asymmetric",
+        help="Disable Z-axis reflection augmentation (default behaviour; retained for backward CLI compatibility)",
+    )
+    parser.add_argument(
+        "--no-xy-rot90",
+        action="store_true",
+        help="Restrict XY symmetries to 180-deg rotations and X/Y flips when felt has machine-direction anisotropy",
     )
     parser.add_argument(
         "--ordinal-material-channel",
@@ -297,7 +440,17 @@ def main() -> None:
     parser.add_argument("--amp", choices=["auto", "bf16", "fp16", "off"], default="auto")
     parser.add_argument("--allow-cpu", action="store_true")
 
+    parser.add_argument("--log-every", type=int, default=50)
     parser.add_argument("--save-every", type=int, default=10)
+    parser.add_argument(
+        "--sample-val-every-steps",
+        type=int,
+        default=0,
+        help=">0 runs periodic DDIM sample validation every N optimizer steps and saves best_sample.pth",
+    )
+    parser.add_argument("--sample-val-count", type=int, default=4)
+    parser.add_argument("--sample-val-ddim-steps", type=int, default=20)
+    parser.add_argument("--sample-val-guidance", type=float, default=1.5)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument(
         "--allow-config-mismatch",
@@ -305,7 +458,7 @@ def main() -> None:
         help="Override --resume safety check if training states/units intentionally changed",
     )
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--max-steps", type=int, default=0, help="Cap train steps/epoch for smoke tests")
+    parser.add_argument("--max-steps", type=int, default=0, help="Cap micro-batches per epoch for smoke tests")
     parser.add_argument("--max-val-steps", type=int, default=0)
     args = parser.parse_args()
 
@@ -313,8 +466,13 @@ def main() -> None:
         parser.error("Invalid --experiment name")
     if args.epochs < 1 or args.batch_size < 1 or args.grad_accum < 1:
         parser.error("--epochs, --batch-size, and --grad-accum must be >= 1")
+    if args.max_train_steps < 0:
+        parser.error("--max-train-steps must be >= 0")
     if not 0.0 <= args.cfg_drop_prob < 1.0:
         parser.error("--cfg-drop-prob must be in [0, 1)")
+
+    eff_allow_z_flip = bool(args.allow_z_flip and not args.no_z_flip)
+    eff_allow_xy_rot90 = not bool(args.no_xy_rot90)
 
     if torch.cuda.is_available():
         device = torch.device("cuda")
@@ -390,7 +548,8 @@ def main() -> None:
             version=args.version,
             num_phases=num_phases,
             augment=not args.no_augment,
-            allow_z_flip=not args.no_z_flip,
+            allow_z_flip=eff_allow_z_flip,
+            allow_xy_rot90=eff_allow_xy_rot90,
         )
         val_data_mm = MultiElectrodePatchDataset(
             data_root=args.data_root,
@@ -451,7 +610,8 @@ def main() -> None:
             version=args.version,
             augment=not args.no_augment,
             num_phases=num_phases,
-            allow_z_flip=not args.no_z_flip,
+            allow_z_flip=eff_allow_z_flip,
+            allow_xy_rot90=eff_allow_xy_rot90,
         )
         val_data = LoadConditionedPatchDataset(
             data_root=args.data_root,
@@ -483,14 +643,29 @@ def main() -> None:
 
     latest_path = checkpoint_dir / "latest.pth"
     best_path = checkpoint_dir / "best_val.pth"
+    best_sample_path = checkpoint_dir / "best_sample.pth"
+    safetensors_path = checkpoint_dir / "ema_weights.safetensors"
+
+    saved_resume: dict[str, object] | None = None
+    if args.resume:
+        if not latest_path.is_file():
+            raise FileNotFoundError(f"Cannot --resume; missing {latest_path}")
+        saved_resume = dict(torch.load(latest_path, map_location=device, weights_only=False))
+
     if args.cfg_mode == "auto":
-        if args.resume and latest_path.is_file():
-            peek_cfg = torch.load(latest_path, map_location="cpu", weights_only=False).get("config", {})
-            eff_cfg_mode = str(peek_cfg.get("cfg_mode", "all"))
+        if saved_resume is not None:
+            peek_cfg = saved_resume.get("config", {})
+            eff_cfg_mode = str(peek_cfg.get("cfg_mode", "all"))  # type: ignore[union-attr]
         else:
             eff_cfg_mode = "load_only" if (num_phases == 3 or num_materials > 1) else "all"
     else:
         eff_cfg_mode = str(args.cfg_mode)
+
+    eff_fourier_max_period = float(args.fourier_max_period)
+    if saved_resume is not None and "--fourier-max-period" not in sys.argv:
+        peek_cfg = saved_resume.get("config", {})
+        if isinstance(peek_cfg, dict) and "fourier_max_period" in peek_cfg:
+            eff_fourier_max_period = float(peek_cfg["fourier_max_period"])
 
     model = ContinuousLoadConditionedUNet(
         channels=channels,
@@ -501,10 +676,12 @@ def main() -> None:
         load_max=load_max,
         use_flash_attention=(device.type == "cuda" and use_amp),
         conditioning_mode=args.conditioning_mode,
+        fourier_max_period=eff_fourier_max_period,
         num_phases=num_phases,
         num_materials=num_materials,
         ref_voxel_size_um=ref_vox,
         use_ordinal_material_channel=args.ordinal_material_channel,
+        use_z_coord_channel=args.use_z_coord_channel,
         cfg_mode=eff_cfg_mode,
     ).to(device)
 
@@ -519,6 +696,26 @@ def main() -> None:
         model.parameters(),
         lr=args.lr,
         weight_decay=args.weight_decay,
+    )
+
+    batches_per_epoch = (
+        min(len(train_loader), args.max_steps) if args.max_steps > 0 else len(train_loader)
+    )
+    opt_steps_per_epoch = max(1, math.ceil(batches_per_epoch / float(args.grad_accum)))
+    total_opt_steps = (
+        int(args.max_train_steps)
+        if args.max_train_steps > 0
+        else int(args.epochs * opt_steps_per_epoch)
+    )
+    eff_epochs = (
+        max(args.epochs, math.ceil(total_opt_steps / float(opt_steps_per_epoch)) + 2)
+        if args.max_train_steps > 0
+        else int(args.epochs)
+    )
+    eff_lr_schedule = (
+        ("cosine" if (args.max_train_steps > 0 or args.epochs > 1) else "constant")
+        if args.lr_schedule == "auto"
+        else str(args.lr_schedule)
     )
 
     physics_criterion: PhysicsInformedDiffusionLoss | None = None
@@ -548,18 +745,27 @@ def main() -> None:
         "schedule": args.schedule,
         "prediction_type": args.prediction_type,
         "conditioning_mode": args.conditioning_mode,
+        "fourier_max_period": eff_fourier_max_period,
         "num_phases": num_phases,
         "num_materials": num_materials,
         "ref_voxel_size_um": ref_vox,
         "use_stress_kpa": args.use_stress_kpa,
-        "allow_z_flip": not args.no_z_flip,
+        "allow_z_flip": eff_allow_z_flip,
+        "allow_xy_rot90": eff_allow_xy_rot90,
         "use_ordinal_material_channel": bool(args.ordinal_material_channel),
+        "use_z_coord_channel": bool(args.use_z_coord_channel),
         "cfg_mode": eff_cfg_mode,
         "heldout_states": sorted(args.exclude_states) if args.exclude_states else [],
         "include_states": sorted(args.include_states) if args.include_states else None,
         "physics_loss": args.physics_loss,
         "snr_gamma": args.snr_gamma if args.physics_loss else 0.0,
         "timesteps": args.timesteps,
+        "lr": args.lr,
+        "lr_schedule": eff_lr_schedule,
+        "warmup_steps": args.warmup_steps,
+        "min_lr_ratio": args.min_lr_ratio,
+        "max_train_steps": int(args.max_train_steps),
+        "total_opt_steps_planned": total_opt_steps,
         "states": states,
         "scan_specs": scan_specs,
         "version": args.version,
@@ -567,24 +773,34 @@ def main() -> None:
 
     history: list[dict[str, object]] = []
     start_epoch = 0
+    global_step = 0
+    resume_skip_batches = 0
     best_val_loss = float("inf")
+    best_sample_score = float("inf")
 
-    if args.resume:
-        if not latest_path.is_file():
-            raise FileNotFoundError(f"Cannot --resume; missing {latest_path}")
-        saved = torch.load(latest_path, map_location=device, weights_only=False)
+    if saved_resume is not None:
         if not args.allow_config_mismatch:
-            validate_resume_config(saved.get("config", {}), model_config)
-        model.load_state_dict(saved["model"])
-        ema.load_state_dict(saved["ema"])
-        optimizer.load_state_dict(saved["optimizer"])
-        if "scaler" in saved and scaler.is_enabled():
-            scaler.load_state_dict(saved["scaler"])
-        history = list(saved["history"])
-        start_epoch = int(saved["epoch"]) + 1
-        best_val_loss = float(saved.get("best_val_loss", float("inf")))
-        restore_rng_states(saved["rng_states"])
-        print(f"Resumed from epoch {start_epoch} (best_val={best_val_loss:.6f})", flush=True)
+            validate_resume_config(saved_resume.get("config", {}), model_config)  # type: ignore[arg-type]
+        model.load_state_dict(saved_resume["model"])  # type: ignore[arg-type]
+        ema.load_state_dict(saved_resume["ema"])  # type: ignore[arg-type]
+        optimizer.load_state_dict(saved_resume["optimizer"])  # type: ignore[arg-type]
+        if "scaler" in saved_resume and scaler.is_enabled():
+            scaler.load_state_dict(saved_resume["scaler"])  # type: ignore[arg-type]
+        history = list(saved_resume["history"])  # type: ignore[arg-type]
+        global_step = int(saved_resume.get("global_step", int(saved_resume["epoch"] + 1) * opt_steps_per_epoch))  # type: ignore[arg-type,operator]
+        if bool(saved_resume.get("preempted_mid_epoch", False)):
+            start_epoch = int(saved_resume["epoch"])  # type: ignore[arg-type]
+            resume_skip_batches = int(saved_resume.get("batch_in_epoch", 0))  # type: ignore[arg-type]
+        else:
+            start_epoch = int(saved_resume["epoch"]) + 1  # type: ignore[arg-type]
+        best_val_loss = float(saved_resume.get("best_val_loss", float("inf")))  # type: ignore[arg-type]
+        best_sample_score = float(saved_resume.get("best_sample_score", float("inf")))  # type: ignore[arg-type]
+        restore_rng_states(saved_resume["rng_states"])  # type: ignore[arg-type]
+        print(
+            f"Resumed from epoch={start_epoch} global_step={global_step}/{total_opt_steps} "
+            f"(skip_batches={resume_skip_batches}, best_val={best_val_loss:.6f})",
+            flush=True,
+        )
     elif latest_path.exists():
         raise FileExistsError(
             f"{latest_path} already exists; pass --resume or a new --experiment name."
@@ -594,12 +810,82 @@ def main() -> None:
 
     def _handle_preempt(signum: int, _frame: object) -> None:
         nonlocal stop_requested
-        print(f"Received signal {signum}; will checkpoint cleanly at end of epoch.", flush=True)
+        print(
+            f"Received preemption signal {signum}; will checkpoint immediately after current optimizer step.",
+            flush=True,
+        )
         stop_requested = True
 
     signal.signal(signal.SIGTERM, _handle_preempt)
     if hasattr(signal, "SIGUSR1"):
         signal.signal(signal.SIGUSR1, _handle_preempt)
+
+    def _set_step_lr(opt_step_idx: int) -> float:
+        mult = compute_lr_multiplier(
+            step=opt_step_idx,
+            total_steps=total_opt_steps,
+            schedule_kind=eff_lr_schedule,
+            warmup_steps=args.warmup_steps,
+            min_lr_ratio=args.min_lr_ratio,
+        )
+        cur_lr = float(args.lr * mult)
+        for pg in optimizer.param_groups:
+            pg["lr"] = cur_lr
+        return cur_lr
+
+    def _build_ckpt_payload(
+        epoch_idx: int,
+        batch_idx: int,
+        preempted_mid_epoch: bool,
+    ) -> dict[str, object]:
+        return {
+            "epoch": epoch_idx,
+            "batch_in_epoch": batch_idx,
+            "preempted_mid_epoch": preempted_mid_epoch,
+            "global_step": global_step,
+            "best_val_loss": best_val_loss,
+            "best_sample_score": best_sample_score,
+            "config": model_config,
+            "model": model.state_dict(),
+            "ema": ema.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "scaler": scaler.state_dict(),
+            "history": history,
+            "rng_states": capture_rng_states(),
+        }
+
+    def _write_throughput_summary(wall_elapsed: float, steps_this_session: int) -> None:
+        sec_per_step = wall_elapsed / max(1, steps_this_session)
+        steps_per_sec = float(steps_this_session) / max(wall_elapsed, 1e-6)
+        peak_alloc = (
+            round(torch.cuda.max_memory_allocated() / 1024**3, 3)
+            if device.type == "cuda"
+            else 0.0
+        )
+        peak_res = (
+            round(torch.cuda.max_memory_reserved() / 1024**3, 3)
+            if device.type == "cuda"
+            else 0.0
+        )
+        summary = {
+            "experiment": args.experiment,
+            "global_step": global_step,
+            "total_opt_steps_planned": total_opt_steps,
+            "steps_this_session": steps_this_session,
+            "wall_seconds_this_session": round(wall_elapsed, 3),
+            "sec_per_optimizer_step": round(sec_per_step, 4),
+            "optimizer_steps_per_sec": round(steps_per_sec, 4),
+            "estimated_gpu_hours_per_10k_steps": round(sec_per_step * 10_000.0 / 3600.0, 3),
+            "batch_size": args.batch_size,
+            "grad_accum": args.grad_accum,
+            "effective_batch_size": args.batch_size * args.grad_accum,
+            "patch_size": args.patch_size,
+            "peak_allocated_gib": peak_alloc,
+            "peak_reserved_gib": peak_res,
+        }
+        txt = json.dumps(summary, indent=2)
+        (result_dir / "throughput_summary.json").write_text(txt)
+        (checkpoint_dir / "throughput_summary.json").write_text(txt)
 
     def _unpack_batch(
         batch: tuple[torch.Tensor, ...],
@@ -658,7 +944,13 @@ def main() -> None:
                 loss = F.mse_loss(pred.float(), target.float())
         return loss
 
-    for epoch in range(start_epoch, args.epochs):
+    session_start = time.perf_counter()
+    steps_this_session = 0
+    budget_reached = args.max_train_steps > 0 and global_step >= args.max_train_steps
+
+    for epoch in range(start_epoch, eff_epochs):
+        if budget_reached:
+            break
         started = time.perf_counter()
         if device.type == "cuda":
             torch.cuda.reset_peak_memory_stats()
@@ -667,8 +959,14 @@ def main() -> None:
         optimizer.zero_grad(set_to_none=True)
         train_total = 0.0
         train_steps = 0
+        accum_micro = 0
+        cur_lr = _set_step_lr(global_step)
+        last_sample_metrics: dict[str, float] = {}
 
         for step_idx, batch in enumerate(train_loader, start=1):
+            if resume_skip_batches > 0 and step_idx <= resume_skip_batches:
+                continue
+
             raw_loss = compute_batch_loss(batch, is_train=True)
             scaled_loss = raw_loss / args.grad_accum
 
@@ -679,11 +977,16 @@ def main() -> None:
 
             train_total += float(raw_loss.item())
             train_steps += 1
+            accum_micro += 1
 
             is_last_batch = (step_idx == len(train_loader)) or (
                 bool(args.max_steps) and train_steps >= args.max_steps
             )
-            if (train_steps % args.grad_accum == 0) or is_last_batch:
+            will_hit_budget = (
+                args.max_train_steps > 0 and (global_step + 1) >= args.max_train_steps
+            )
+            if (accum_micro >= args.grad_accum) or is_last_batch or stop_requested or will_hit_budget:
+                cur_lr = _set_step_lr(global_step)
                 if scaler.is_enabled():
                     scaler.unscale_(optimizer)
                     if args.grad_clip > 0:
@@ -696,15 +999,76 @@ def main() -> None:
                     optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
                 ema.update(model)
+                global_step += 1
+                steps_this_session += 1
+                accum_micro = 0
 
-            if train_steps % 50 == 0:
-                print(
-                    f"Epoch {epoch + 1}/{args.epochs} step {train_steps}: loss={raw_loss.item():.6f}",
-                    flush=True,
-                )
+                if args.log_every > 0 and global_step % args.log_every == 0:
+                    elapsed_s = time.perf_counter() - session_start
+                    sps = elapsed_s / max(1, steps_this_session)
+                    print(
+                        f"Step {global_step}/{total_opt_steps} (epoch {epoch + 1}): "
+                        f"loss={raw_loss.item():.6f} lr={cur_lr:.2e} sec/step={sps:.3f}",
+                        flush=True,
+                    )
+
+                if args.sample_val_every_steps > 0 and global_step % args.sample_val_every_steps == 0:
+                    ema.shadow_model.eval()
+                    last_sample_metrics = evaluate_sample_validation_score(
+                        ema_model=ema.shadow_model,
+                        val_loader=val_loader,
+                        num_train_timesteps=args.timesteps,
+                        schedule=args.schedule,
+                        prediction_type=args.prediction_type,
+                        ddim_steps=args.sample_val_ddim_steps,
+                        max_samples=args.sample_val_count,
+                        guidance_scale=args.sample_val_guidance,
+                        use_amp=use_amp,
+                        amp_dtype=amp_dtype,
+                        seed=args.seed + 30_011,
+                    )
+                    comp_score = last_sample_metrics["sample_composite_score"]
+                    print(
+                        f"[Sample Check @ step {global_step}] {json.dumps(last_sample_metrics)}",
+                        flush=True,
+                    )
+                    if comp_score < best_sample_score:
+                        best_sample_score = comp_score
+                        sp_payload = _build_ckpt_payload(epoch, step_idx, preempted_mid_epoch=False)
+                        atomic_torch_save(sp_payload, best_sample_path)
+                        save_ema_safetensors(
+                            ema,
+                            model_config,
+                            checkpoint_dir / "best_sample.safetensors",
+                            extra_metadata={"global_step": str(global_step)},
+                        )
+                    model.train()
+
+                if stop_requested and not is_last_batch:
+                    mid_payload = _build_ckpt_payload(epoch, step_idx, preempted_mid_epoch=True)
+                    atomic_torch_save(mid_payload, latest_path)
+                    save_ema_safetensors(
+                        ema,
+                        model_config,
+                        safetensors_path,
+                        extra_metadata={"global_step": str(global_step), "preempted": "true"},
+                    )
+                    _write_throughput_summary(time.perf_counter() - session_start, steps_this_session)
+                    print(
+                        f"Mid-epoch preemption checkpoint saved cleanly at epoch={epoch + 1}, "
+                        f"batch={step_idx}, global_step={global_step}.",
+                        flush=True,
+                    )
+                    return
+
+                if args.max_train_steps > 0 and global_step >= args.max_train_steps:
+                    budget_reached = True
+                    break
+
             if args.max_steps and train_steps >= args.max_steps:
                 break
 
+        resume_skip_batches = 0
         ema_model = ema.shadow_model
         ema_model.eval()
         val_gen = torch.Generator(device=device).manual_seed(args.seed + 10_007)
@@ -761,13 +1125,21 @@ def main() -> None:
         if is_best:
             best_val_loss = val_loss
 
+        epoch_elapsed = time.perf_counter() - started
+        opt_steps_this_epoch = max(1, math.ceil(max(1, train_steps) / float(args.grad_accum)))
         record: dict[str, object] = {
             "epoch": epoch + 1,
+            "global_step": global_step,
+            "lr": round(cur_lr, 8),
             "train_loss": round(train_total / max(1, train_steps), 6),
             "val_loss_ema": round(val_loss, 6),
             "val_x0_sf_mae": round(val_x0_sf_mae, 6),
             "best_val_loss": round(best_val_loss, 6),
-            "epoch_seconds": round(time.perf_counter() - started, 2),
+            "best_sample_score": (
+                round(best_sample_score, 6) if math.isfinite(best_sample_score) else None
+            ),
+            "epoch_seconds": round(epoch_elapsed, 2),
+            "sec_per_step": round(epoch_elapsed / float(opt_steps_this_epoch), 4),
             "peak_allocated_gib": (
                 round(torch.cuda.max_memory_allocated() / 1024**3, 3)
                 if device.type == "cuda"
@@ -779,37 +1151,43 @@ def main() -> None:
                 else 0.0
             ),
         }
+        record.update(last_sample_metrics)
         history.append(record)
         print(json.dumps(record), flush=True)
 
+        all_fields: list[str] = []
+        for h_row in history:
+            for fk in h_row.keys():
+                if fk not in all_fields:
+                    all_fields.append(fk)
         with (result_dir / "losses.csv").open("w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=list(record.keys()))
+            writer = csv.DictWriter(f, fieldnames=all_fields)
             writer.writeheader()
             writer.writerows(history)
 
-        ckpt_payload: dict[str, object] = {
-            "epoch": epoch,
-            "best_val_loss": best_val_loss,
-            "config": model_config,
-            "model": model.state_dict(),
-            "ema": ema.state_dict(),
-            "optimizer": optimizer.state_dict(),
-            "scaler": scaler.state_dict(),
-            "history": history,
-            "rng_states": capture_rng_states(),
-        }
-
+        ckpt_payload = _build_ckpt_payload(epoch, 0, preempted_mid_epoch=False)
         atomic_torch_save(ckpt_payload, latest_path)
+        save_ema_safetensors(
+            ema,
+            model_config,
+            safetensors_path,
+            extra_metadata={"global_step": str(global_step)},
+        )
         if is_best:
             atomic_torch_save(ckpt_payload, best_path)
         if args.save_every > 0 and (epoch + 1) % args.save_every == 0:
             atomic_torch_save(ckpt_payload, checkpoint_dir / f"epoch_{epoch + 1:03d}.pth")
 
         if stop_requested:
-            print(f"Clean exit after saving epoch {epoch + 1} checkpoint.", flush=True)
+            _write_throughput_summary(time.perf_counter() - session_start, steps_this_session)
+            print(
+                f"Clean exit after saving epoch {epoch + 1} (global_step={global_step}) checkpoint.",
+                flush=True,
+            )
             return
 
-    print("Training completed.", flush=True)
+    _write_throughput_summary(time.perf_counter() - session_start, steps_this_session)
+    print(f"Training completed at global_step={global_step}.", flush=True)
 
 
 if __name__ == "__main__":

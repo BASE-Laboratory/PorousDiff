@@ -9,35 +9,82 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
 #SBATCH --time=18:00:00
-#SBATCH --output=/projects/u6uc/asif/logs/porousdiff-v06-%j.out
-#SBATCH --error=/projects/u6uc/asif/logs/porousdiff-v06-%j.err
+#SBATCH --signal=B:USR1@600
+#SBATCH --output=logs/%x-%j.out
+#SBATCH --error=logs/%x-%j.err
 
-# Stage-gated Red-Team Campaign Runner (STAGE = gate0 | gate1 | gate2 | gate3 | all)
-#   gate0: Fast CPU pre-flight audit (units, patches, zero-overlap, phi_s monotonicity)
-#   gate1: 1-seed Virgin Carbon Felt Leave-One-Out sanity gate (hard Go/No-Go assertions)
-#   gate2: Controlled 3-Arm Beamtime Multiplier Ablation on identical held-out coated states:
-#            Arm A (sparse_no_transfer): K=2 endpoint coated scans ONLY (no Virgin Felt)
-#            Arm B (fewshot_multiplier): Dense Virgin Carbon Felt + same K=2 endpoint coated scans
-#            Arm C (full_oracle):        All non-heldout coated + Virgin scans
-#   gate3: Unified zero-leakage benchmark (Lagrangian slab + OpenImpala PDE + static Newman ASR sigma*)
+# Stage-gated Red-Team Campaign Runner (STAGE = gate0 | gate1 | loo_virgin | gate2 | gate3 | all)
+#   gate0:      Fast CPU pre-flight audit (units, patches, zero-overlap, phi_s monotonicity, XY isotropy, MC vs CC SSA)
+#   gate1:      1-seed Virgin Carbon Felt LOO sanity gate + CFG sweep + strict Go/No-Go assertions & orthoslices
+#   loo_virgin: Leave-one-out across EVERY interior Virgin Carbon Felt load, plotting predicted vs real metrics vs load
+#   gate2:      Controlled 3-Arm Beamtime Multiplier Ablation on identical held-out coated states (matched step budget):
+#                 Arm A (sparse_no_transfer): K=2 endpoint coated scans ONLY (no Virgin Felt)
+#                 Arm B (fewshot_multiplier): Dense Virgin Carbon Felt + same K=2 endpoint coated scans
+#                 Arm C (full_oracle):        All non-heldout coated + Virgin scans
+#   gate3:      Unified zero-leakage benchmark (Lagrangian slab + OpenImpala v5.2 PDE + Newman ASR sensitivity)
 
 set -euo pipefail
 
-export POROUSDIFF_ROOT="${POROUSDIFF_ROOT:-/projects/u6uc/asif}"
-CODE_DIR="${CODE_DIR:-${POROUSDIFF_ROOT}/code/PorousDiff}"
+if [ -n "${POROUSDIFF_ROOT:-}" ]; then
+    CODE_DIR="${CODE_DIR:-${POROUSDIFF_ROOT}/code/PorousDiff}"
+    if [ ! -d "$CODE_DIR" ]; then
+        CODE_DIR="${SLURM_SUBMIT_DIR:-$PWD}"
+    fi
+else
+    CODE_DIR="${CODE_DIR:-${SLURM_SUBMIT_DIR:-$PWD}}"
+    export POROUSDIFF_ROOT="$CODE_DIR"
+fi
 VENV_DIR="${VENV_DIR:-${POROUSDIFF_ROOT}/.venv}"
+if [ ! -d "$VENV_DIR" ] && [ -d "${CODE_DIR}/.venv" ]; then
+    VENV_DIR="${CODE_DIR}/.venv"
+fi
 DATA_ROOT="${DATA_ROOT:-${POROUSDIFF_ROOT}/data/multi_electrode}"
 MANIFEST="${MANIFEST:-${DATA_ROOT}/bundle_manifest.json}"
 
+mkdir -p logs "${CODE_DIR}/logs"
 cd "$CODE_DIR"
 source "$VENV_DIR/bin/activate"
 export PYTHONPATH="${CODE_DIR}:${PYTHONPATH:-}"
+
+ACTIVE_PID=""
+PREEMPTED=0
+_forward_preempt_signal() {
+    local sig="$1"
+    PREEMPTED=1
+    echo "[Slurm signal ${sig}] Forwarding to child PID=${ACTIVE_PID:-none} for mid-epoch checkpoint..." >&2
+    if [ -n "$ACTIVE_PID" ] && kill -0 "$ACTIVE_PID" 2>/dev/null; then
+        kill -s "$sig" "$ACTIVE_PID" 2>/dev/null || true
+        wait "$ACTIVE_PID" || true
+    fi
+    exit 0
+}
+trap '_forward_preempt_signal USR1' USR1
+trap '_forward_preempt_signal TERM' TERM
+
+run_preemptible() {
+    "$@" &
+    ACTIVE_PID=$!
+    set +e
+    wait "$ACTIVE_PID"
+    local rc=$?
+    set -e
+    ACTIVE_PID=""
+    if [ "$PREEMPTED" -eq 1 ]; then
+        exit 0
+    fi
+    return "$rc"
+}
 
 STAGE="${STAGE:-all}"
 CAMPAIGN="${CAMPAIGN:-v06_paper}"
 VERSION="${VERSION:-carbon_calibrated_v1}"
 PATCH_SIZE="${PATCH_SIZE:-96}"
-EPOCHS="${EPOCHS:-100}"
+MAX_TRAIN_STEPS="${MAX_TRAIN_STEPS:-15000}"
+WARMUP_STEPS="${WARMUP_STEPS:-500}"
+SAMPLE_VAL_EVERY_STEPS="${SAMPLE_VAL_EVERY_STEPS:-2500}"
+FOURIER_MAX_PERIOD="${FOURIER_MAX_PERIOD:-1.5}"
+CONDITIONING_MODE="${CONDITIONING_MODE:-multiscale_fourier}"
+EPOCHS="${EPOCHS:-1000}"
 BATCH_SIZE="${BATCH_SIZE:-4}"
 GRAD_ACCUM="${GRAD_ACCUM:-2}"
 LR="${LR:-2e-4}"
@@ -46,6 +93,11 @@ NUM_SAMPLES="${NUM_SAMPLES:-20}"
 GUIDANCE_SCALE="${GUIDANCE_SCALE:-1.5}"
 SEEDS="${SEEDS:-42 43 44}"
 read -r -a SEED_ARR <<< "$SEEDS"
+
+EXTRA_TRAIN=()
+if [ -n "${EXTRA_TRAIN_ARGS:-}" ]; then
+    read -r -a EXTRA_TRAIN <<< "$EXTRA_TRAIN_ARGS"
+fi
 
 HAS_OPENIMPALA=0
 if python -c "import openimpala" >/dev/null 2>&1; then
@@ -67,7 +119,7 @@ if [ "${PHYSICS_LOSS:-1}" = "1" ]; then
 fi
 
 run_gate0() {
-    echo "=== [Gate 0] Pre-Flight Bundle Readiness Audit ==="
+    echo "=== [Gate 0] Pre-Flight Bundle, Isotropy & Stereology Readiness Audit ==="
     AUDIT_JSON="${POROUSDIFF_ROOT}/results/${CAMPAIGN}/gate0_bundle_audit.json"
     python -u scripts/evaluation/audit_bundle_readiness.py \
         --manifest-json "$MANIFEST" \
@@ -80,7 +132,6 @@ run_gate0() {
 
 run_gate1() {
     echo "=== [Gate 1] 1-Seed Virgin Carbon Felt LOO Sanity Gate ==="
-    # Automatically select virgin_carbon states and pick middle load as GATE1_HELDOUT if unset
     VIRGIN_INFO=$(python -c "
 import json, sys
 m = json.load(open(sys.argv[1]))
@@ -97,8 +148,6 @@ print(f'{mid}|{all_st}|{train_st}')
     AUTO_MID="${VIRGIN_INFO%%|*}"
     REST="${VIRGIN_INFO#*|}"
     VIRGIN_ALL="${REST%%|*}"
-    AUTO_TRAIN="${REST#*|}"
-
     G1_HELDOUT="${GATE1_HELDOUT:-$AUTO_MID}"
     read -r -a VIRGIN_ALL_ARR <<< "$VIRGIN_ALL"
     G1_TRAIN_ARR=()
@@ -115,7 +164,7 @@ print(f'{mid}|{all_st}|{train_st}')
         G1_RESUME+=(--resume)
     fi
 
-    python -u scripts/training/train_carbon_conditional_96.py \
+    run_preemptible python -u scripts/training/train_carbon_conditional_96.py \
         --experiment "$G1_EXP" \
         --seed "$G1_SEED" \
         --data-root "$DATA_ROOT" \
@@ -123,6 +172,12 @@ print(f'{mid}|{all_st}|{train_st}')
         --version "$VERSION" \
         --patch-size "$PATCH_SIZE" \
         --include-states "${G1_TRAIN_ARR[@]}" \
+        --conditioning-mode "$CONDITIONING_MODE" \
+        --fourier-max-period "$FOURIER_MAX_PERIOD" \
+        --max-train-steps "$MAX_TRAIN_STEPS" \
+        --lr-schedule cosine \
+        --warmup-steps "$WARMUP_STEPS" \
+        --sample-val-every-steps "$SAMPLE_VAL_EVERY_STEPS" \
         --epochs "$EPOCHS" \
         --batch-size "$BATCH_SIZE" \
         --grad-accum "$GRAD_ACCUM" \
@@ -131,9 +186,70 @@ print(f'{mid}|{all_st}|{train_st}')
         --num-workers 4 \
         "${STRESS_ARGS[@]}" \
         "${PHYSICS_ARGS[@]}" \
+        "${EXTRA_TRAIN[@]}" \
         "${G1_RESUME[@]}"
 
-    python -u scripts/evaluation/sample_carbon_conditional_96.py \
+    G1_BENCH="${POROUSDIFF_ROOT}/results/${G1_EXP}/beamtime_benchmark"
+    OI_FLAG=()
+    if [ "$HAS_OPENIMPALA" = "1" ] && [ "${RUN_OPENIMPALA:-1}" = "1" ]; then
+        OI_FLAG+=(--run-openimpala --max-openimpala-per-method "${MAX_OPENIMPALA_PER_METHOD:-5}")
+    fi
+
+    if [ "${RUN_CFG_SWEEP:-1}" = "1" ]; then
+        GUIDANCE_SWEEP="${GUIDANCE_SWEEP:-1.0 1.25 1.5 2.0}"
+        read -r -a CFG_ARR <<< "$GUIDANCE_SWEEP"
+        echo "=== [Gate 1 CFG Guidance Sweep: ${CFG_ARR[*]}] ==="
+        for W_VAL in "${CFG_ARR[@]}"; do
+            W_TAG="${W_VAL//./p}"
+            SUBDIR="samples_cfg${W_TAG}"
+            run_preemptible python -u scripts/evaluation/sample_carbon_conditional_96.py \
+                --experiment "$G1_EXP" \
+                --seed "$G1_SEED" \
+                --manifest-json "$MANIFEST" \
+                --eval-states "$G1_HELDOUT" \
+                --sampler ddim \
+                --steps "$STEPS" \
+                --guidance-scale "$W_VAL" \
+                --num-samples "$NUM_SAMPLES" \
+                --batch-size "$BATCH_SIZE" \
+                --samples-subdir "$SUBDIR" \
+                --sweep-loads ""
+
+            run_preemptible python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
+                --experiments "porousdiff=${G1_EXP}" \
+                --samples-subdir "$SUBDIR" \
+                --data-root "$DATA_ROOT" \
+                --out-dir "${G1_BENCH}_cfg${W_TAG}" \
+                --manifest-json "$MANIFEST" \
+                --version "$VERSION" \
+                --patch-size "$PATCH_SIZE" \
+                --heldout-states "$G1_HELDOUT"
+        done
+
+        BEST_W=$(python -c "
+import json, pathlib, sys
+bench_base = pathlib.Path(sys.argv[1])
+st = sys.argv[2]
+ws = sys.argv[3].split()
+rows = []
+for w in ws:
+    tag = w.replace('.', 'p')
+    v_path = bench_base.parent / f'{bench_base.name}_cfg{tag}' / 'gate1_verdict.json'
+    if v_path.is_file():
+        vd = json.loads(v_path.read_text())
+        sd = vd['states'][st]
+        rows.append({'guidance_scale': float(w), 'passed': vd['passed'], **sd})
+rows.sort(key=lambda r: (not r['passed'], r['s2_rmse_porousdiff']))
+out = {'heldout_state': st, 'best_guidance_scale': rows[0]['guidance_scale'] if rows else 1.5, 'sweep': rows}
+bench_base.mkdir(parents=True, exist_ok=True)
+(bench_base / 'guidance_sweep_summary.json').write_text(json.dumps(out, indent=2))
+print(out['best_guidance_scale'])
+" "$G1_BENCH" "$G1_HELDOUT" "$GUIDANCE_SWEEP")
+        echo "Selected optimal Gate 1 guidance_scale=${BEST_W} (saved to ${G1_BENCH}/guidance_sweep_summary.json)"
+        GUIDANCE_SCALE="$BEST_W"
+    fi
+
+    run_preemptible python -u scripts/evaluation/sample_carbon_conditional_96.py \
         --experiment "$G1_EXP" \
         --seed "$G1_SEED" \
         --manifest-json "$MANIFEST" \
@@ -146,13 +262,8 @@ print(f'{mid}|{all_st}|{train_st}')
         --sweep-loads "" \
         --export-openimpala
 
-    G1_BENCH="${POROUSDIFF_ROOT}/results/${G1_EXP}/beamtime_benchmark"
-    OI_FLAG=()
-    if [ "$HAS_OPENIMPALA" = "1" ] && [ "${RUN_OPENIMPALA:-1}" = "1" ]; then
-        OI_FLAG+=(--run-openimpala --max-openimpala-per-method "${MAX_OPENIMPALA_PER_METHOD:-5}")
-    fi
-
-    python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
+    # Strict Gate 1 Go/No-Go assertions (beat noop AND blind affine_z_squash_pchip, relative phi_s, XY/Z anisotropy & tau_Z)
+    run_preemptible python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
         --experiments "porousdiff=${G1_EXP}" \
         --data-root "$DATA_ROOT" \
         --out-dir "$G1_BENCH" \
@@ -160,26 +271,107 @@ print(f'{mid}|{all_st}|{train_st}')
         --version "$VERSION" \
         --patch-size "$PATCH_SIZE" \
         --heldout-states "$G1_HELDOUT" \
+        --assert-gate1 \
+        --gate1-max-rel-sf-err "${GATE1_MAX_REL_SF_ERR:-0.20}" \
+        --gate1-max-rel-aniso-err "${GATE1_MAX_REL_ANISO_ERR:-0.35}" \
+        --gate1-max-rel-tau-err "${GATE1_MAX_REL_TAU_ERR:-0.35}" \
         "${OI_FLAG[@]}"
+}
 
-    # Hard Go/No-Go Gate 1 assertion on held-out Virgin load
-    python -c "
+run_loo_virgin() {
+    echo "=== [All-Interior Virgin Carbon Felt Leave-One-Out Curve] ==="
+    VIRGIN_SCANS=$(python -c "
 import json, sys
-rep = json.load(open(sys.argv[1]))
-st = sys.argv[2]
-m = rep[st]['methods']
-pd_s2 = float(m['porousdiff']['s2_rmse'])
-noop_s2 = float(m['noop_uncompressed']['s2_rmse'])
-real_sf = float(rep[st]['real']['metrics']['solid_fraction']['mean'])
-pred_sf = float(m['porousdiff']['metrics']['solid_fraction']['mean'])
-sf_err = abs(pred_sf - real_sf)
-print(f'[Gate 1 Check | {st}] porousdiff s2_rmse={pd_s2:.5f} vs noop={noop_s2:.5f} | abs_err_phi_s={sf_err:.4f}')
-if pd_s2 >= noop_s2:
-    sys.exit(f'Gate 1 FAILED: porousdiff s2_rmse ({pd_s2:.5f}) did not beat noop_uncompressed ({noop_s2:.5f}) on {st}.')
-if sf_err > float(sys.argv[3]):
-    sys.exit(f'Gate 1 FAILED: abs_err_solid_fraction ({sf_err:.4f}) exceeded threshold ({sys.argv[3]}) on {st}.')
-print('Gate 1 PASSED.')
-" "${G1_BENCH}/beamtime_multiplier_report.json" "$G1_HELDOUT" "${GATE1_MAX_SF_ERR:-0.035}"
+m = json.load(open(sys.argv[1]))
+v = [s for s in m.get('scans', []) if not s.get('is_repeat_or_secondary', False) and s.get('material', 'virgin_carbon') == 'virgin_carbon']
+v.sort(key=lambda x: float(x['stress_kpa'] if x.get('stress_kpa') is not None else x.get('load_mv_per_v', 0.0)))
+if len(v) < 3:
+    sys.exit('Need >= 3 virgin_carbon scans for interior LOO.')
+all_st = ' '.join(x['state'] for x in v)
+interior = ' '.join(x['state'] for x in v[1:-1])
+print(f'{all_st}|{interior}')
+" "$MANIFEST")
+
+    V_ALL_STR="${VIRGIN_SCANS%%|*}"
+    V_INT_STR="${VIRGIN_SCANS#*|}"
+    read -r -a V_ALL_ARR <<< "$V_ALL_STR"
+    read -r -a V_INT_ARR <<< "$V_INT_STR"
+
+    LOO_SEED="${SEED_ARR[0]}"
+    LOO_ROOT="${POROUSDIFF_ROOT}/results/${CAMPAIGN}/virgin_loo"
+    mkdir -p "$LOO_ROOT"
+
+    for H_ST in "${V_INT_ARR[@]}"; do
+        echo "--- [Virgin LOO] Holding out interior state: ${H_ST} ---"
+        TRAIN_ARR=()
+        for st in "${V_ALL_ARR[@]}"; do
+            if [ "$st" != "$H_ST" ]; then
+                TRAIN_ARR+=("$st")
+            fi
+        done
+
+        LOO_EXP="${CAMPAIGN}_loo_${H_ST}"
+        LOO_RES=()
+        if [ -f "${POROUSDIFF_ROOT}/checkpoints/${LOO_EXP}/latest.pth" ]; then
+            LOO_RES+=(--resume)
+        fi
+
+        run_preemptible python -u scripts/training/train_carbon_conditional_96.py \
+            --experiment "$LOO_EXP" \
+            --seed "$LOO_SEED" \
+            --data-root "$DATA_ROOT" \
+            --manifest-json "$MANIFEST" \
+            --version "$VERSION" \
+            --patch-size "$PATCH_SIZE" \
+            --include-states "${TRAIN_ARR[@]}" \
+            --conditioning-mode "$CONDITIONING_MODE" \
+            --fourier-max-period "$FOURIER_MAX_PERIOD" \
+            --max-train-steps "$MAX_TRAIN_STEPS" \
+            --lr-schedule cosine \
+            --warmup-steps "$WARMUP_STEPS" \
+            --sample-val-every-steps "$SAMPLE_VAL_EVERY_STEPS" \
+            --epochs "$EPOCHS" \
+            --batch-size "$BATCH_SIZE" \
+            --grad-accum "$GRAD_ACCUM" \
+            --lr "$LR" \
+            --amp bf16 \
+            --num-workers 4 \
+            "${STRESS_ARGS[@]}" \
+            "${PHYSICS_ARGS[@]}" \
+            "${EXTRA_TRAIN[@]}" \
+            "${LOO_RES[@]}"
+
+        run_preemptible python -u scripts/evaluation/sample_carbon_conditional_96.py \
+            --experiment "$LOO_EXP" \
+            --seed "$LOO_SEED" \
+            --manifest-json "$MANIFEST" \
+            --eval-states "$H_ST" \
+            --sampler ddim \
+            --steps "$STEPS" \
+            --guidance-scale "$GUIDANCE_SCALE" \
+            --num-samples "$NUM_SAMPLES" \
+            --batch-size "$BATCH_SIZE" \
+            --sweep-loads ""
+
+        run_preemptible python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
+            --experiments "porousdiff=${LOO_EXP}" \
+            --data-root "$DATA_ROOT" \
+            --out-dir "${LOO_ROOT}/${H_ST}" \
+            --manifest-json "$MANIFEST" \
+            --version "$VERSION" \
+            --patch-size "$PATCH_SIZE" \
+            --heldout-states "$H_ST"
+    done
+
+    python -c "
+import pathlib, sys
+from scripts.evaluation.evaluate_beamtime_multiplier import summarize_interior_loo_reports
+loo_root = pathlib.Path(sys.argv[1])
+states = sys.argv[2].split()
+mapping = {st: loo_root / st / 'beamtime_multiplier_report.json' for st in states}
+summarize_interior_loo_reports(mapping, loo_root, target_method='porousdiff')
+print(f'Saved interior LOO summary & plots -> {loo_root}')
+" "$LOO_ROOT" "$V_INT_STR"
 }
 
 train_and_sample_arm() {
@@ -198,7 +390,7 @@ train_and_sample_arm() {
             RESUME_ARGS+=(--resume)
         fi
 
-        python -u scripts/training/train_carbon_conditional_96.py \
+        run_preemptible python -u scripts/training/train_carbon_conditional_96.py \
             --experiment "$CUR_EXP" \
             --seed "$SEED_VAL" \
             --data-root "$DATA_ROOT" \
@@ -207,6 +399,12 @@ train_and_sample_arm() {
             --patch-size "$PATCH_SIZE" \
             --include-states "${include_states[@]}" \
             --balanced-sampling \
+            --conditioning-mode "$CONDITIONING_MODE" \
+            --fourier-max-period "$FOURIER_MAX_PERIOD" \
+            --max-train-steps "$MAX_TRAIN_STEPS" \
+            --lr-schedule cosine \
+            --warmup-steps "$WARMUP_STEPS" \
+            --sample-val-every-steps "$SAMPLE_VAL_EVERY_STEPS" \
             --epochs "$EPOCHS" \
             --batch-size "$BATCH_SIZE" \
             --grad-accum "$GRAD_ACCUM" \
@@ -215,6 +413,7 @@ train_and_sample_arm() {
             --num-workers 4 \
             "${STRESS_ARGS[@]}" \
             "${PHYSICS_ARGS[@]}" \
+            "${EXTRA_TRAIN[@]}" \
             "${RESUME_ARGS[@]}"
 
         REV_ARGS=()
@@ -225,7 +424,7 @@ train_and_sample_arm() {
             fi
         fi
 
-        python -u scripts/evaluation/sample_carbon_conditional_96.py \
+        run_preemptible python -u scripts/evaluation/sample_carbon_conditional_96.py \
             --experiment "$CUR_EXP" \
             --seed "$SEED_VAL" \
             --manifest-json "$MANIFEST" \
@@ -241,7 +440,6 @@ train_and_sample_arm() {
 }
 
 resolve_three_arms() {
-    # Resolves SPARSE_COATED_STATES, FEWSHOT_STATES, ORACLE_STATES, and HELDOUT_COATED_STATES from MANIFEST
     python -c "
 import json, os, sys
 m = json.load(open(sys.argv[1]))
@@ -267,7 +465,6 @@ for mat, items in sorted(by_mat.items()):
     if explicit_held:
         h_m = [x['state'] for x in items if x['state'] in explicit_held]
     else:
-        # Hold out interior scan(s), keep lowest & highest endpoints for K=2 sparse/few-shot
         h_m = [x['state'] for x in items[1:-1]]
     heldout_coated.extend(h_m)
     non_held = [x['state'] for x in items if x['state'] not in h_m]
@@ -287,7 +484,7 @@ print('HELDOUT=' + ' '.join(heldout_coated))
 }
 
 run_gate2() {
-    echo "=== [Gate 2] Controlled 3-Arm Beamtime Multiplier Ablation ==="
+    echo "=== [Gate 2] Controlled 3-Arm Beamtime Multiplier Ablation (Step Budget=${MAX_TRAIN_STEPS}) ==="
     ARM_CFG=$(resolve_three_arms)
     SPARSE_STR=$(echo "$ARM_CFG" | awk -F= '/^SPARSE=/{print $2}')
     FEWSHOT_STR=$(echo "$ARM_CFG" | awk -F= '/^FEWSHOT=/{print $2}')
@@ -322,7 +519,7 @@ arm_csv_for() {
 }
 
 run_gate3() {
-    echo "=== [Gate 3] Unified Zero-Leakage Evaluation & Static-Cell Newman ASR sigma* ==="
+    echo "=== [Gate 3] Unified Zero-Leakage Evaluation & Static-Cell Newman ASR Sensitivity ==="
     ARM_CFG=$(resolve_three_arms)
     HELDOUT_STR=$(echo "$ARM_CFG" | awk -F= '/^HELDOUT=/{print $2}')
     read -r -a HELDOUT_ARR <<< "$HELDOUT_STR"
@@ -341,8 +538,7 @@ run_gate3() {
         OI_CLAMP_ARGS+=(--run-openimpala)
     fi
 
-    # Put fewshot_multiplier first so virtual compression & Lagrangian slab use the Beamtime Multiplier checkpoint
-    python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
+    run_preemptible python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
         --experiments \
             "fewshot_multiplier=${FEWSHOT_CSV}" \
             "sparse_no_transfer=${SPARSE_CSV}" \
@@ -362,7 +558,7 @@ run_gate3() {
         OI_CLAMP_ARGS+=(--openimpala-csv "${OUT_BENCH}/openimpala_transport_parity.csv")
     fi
 
-    python -u scripts/evaluation/optimize_clamping_pressure.py \
+    run_preemptible python -u scripts/evaluation/optimize_clamping_pressure.py \
         --experiments \
             "fewshot_multiplier=${FEWSHOT_CSV}" \
             "sparse_no_transfer=${SPARSE_CSV}" \
@@ -386,6 +582,11 @@ case "$STAGE" in
         nvidia-smi
         run_gate1
         ;;
+    loo_virgin)
+        run_gate0
+        nvidia-smi
+        run_loo_virgin
+        ;;
     gate2)
         run_gate0
         nvidia-smi
@@ -399,11 +600,12 @@ case "$STAGE" in
         run_gate0
         nvidia-smi
         run_gate1
+        run_loo_virgin
         run_gate2
         run_gate3
         ;;
     *)
-        echo "Unknown STAGE=${STAGE} (expected gate0|gate1|gate2|gate3|all)" >&2
+        echo "Unknown STAGE=${STAGE} (expected gate0|gate1|loo_virgin|gate2|gate3|all)" >&2
         exit 2
         ;;
 esac

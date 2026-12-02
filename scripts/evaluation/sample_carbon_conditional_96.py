@@ -42,9 +42,9 @@ from porousdiff.metrics import (
 )
 from porousdiff.models import (
     ContinuousLoadConditionedUNet,
-    EMAModel,
     build_noise_scheduler,
-    infer_use_ordinal_material_channel,
+    build_trained_unet_from_payload,
+    load_checkpoint_payload,
 )
 from porousdiff.preprocessing import infer_material_name, parse_load_value
 from porousdiff_workflows.transport_and_xrd import (
@@ -270,6 +270,11 @@ def main() -> None:
         default="0.008,0.015,0.023,0.033,0.043,0.053",
         help="Comma-separated load/stress values for a fixed-noise sweep (empty to skip)",
     )
+    parser.add_argument(
+        "--samples-subdir",
+        default="",
+        help="Optional custom output subdirectory under results/<experiment>/ (e.g. 'samples_cfg1p25' for CFG sweeps)",
+    )
     parser.add_argument("--export-openimpala", action="store_true")
     parser.add_argument(
         "--tiled-shape",
@@ -281,7 +286,7 @@ def main() -> None:
     parser.add_argument(
         "--run-rev-study",
         action="store_true",
-        help="Run OpenImpala v4.6 REV sub-volume convergence & Z-uniformity study on sample 1 of each state",
+        help="Run OpenImpala v5.2 REV sub-volume convergence & Z-uniformity study on sample 1 of each state",
     )
     parser.add_argument("--allow-cpu", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
@@ -307,13 +312,13 @@ def main() -> None:
             f"Checkpoint not found for experiment={args.experiment!r} (requested={args.checkpoint})"
         )
 
-    saved = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    cfg = saved["config"]
-    patch_size = int(cfg["patch_size"])
-    num_phases = int(cfg.get("num_phases", 2))
-    num_materials = int(cfg.get("num_materials", 1))
-    ref_vox = float(cfg.get("ref_voxel_size_um", 1.0))
-    unit_label = "kPa" if bool(cfg.get("use_stress_kpa", False)) else "mV/V"
+    saved = load_checkpoint_payload(ckpt_path, map_location="cpu")
+    cfg = saved["config"]  # type: ignore[assignment]
+    patch_size = int(cfg["patch_size"])  # type: ignore[index]
+    num_phases = int(cfg.get("num_phases", 2))  # type: ignore[union-attr]
+    num_materials = int(cfg.get("num_materials", 1))  # type: ignore[union-attr]
+    ref_vox = float(cfg.get("ref_voxel_size_um", 1.0))  # type: ignore[union-attr]
+    unit_label = "kPa" if bool(cfg.get("use_stress_kpa", False)) else "mV/V"  # type: ignore[union-attr]
 
     tiled_shape: tuple[int, int, int] | None = None
     if args.tiled_shape.strip():
@@ -324,53 +329,37 @@ def main() -> None:
             )
         tiled_shape = (parts[0], parts[1], parts[2])
 
-    model = ContinuousLoadConditionedUNet(
-        channels=cfg["channels"],
-        attention_levels=cfg["attention_levels"],
-        num_res_blocks=int(cfg["num_res_blocks"]),
-        norm_num_groups=int(cfg["norm_groups"]),
-        load_min=float(cfg["load_min"]),
-        load_max=float(cfg["load_max"]),
-        use_flash_attention=(device.type == "cuda"),
-        conditioning_mode=str(cfg.get("conditioning_mode", "multiscale_fourier")),
-        num_phases=num_phases,
-        num_materials=num_materials,
-        ref_voxel_size_um=ref_vox,
-        use_ordinal_material_channel=infer_use_ordinal_material_channel(saved),
-        cfg_mode=str(cfg.get("cfg_mode", "all")),
-    ).to(device)
-
-    if not args.no_ema and "ema" in saved:
-        ema = EMAModel(model)
-        ema.load_state_dict(saved["ema"])
-        active_model = ema.shadow_model.to(device).eval()
-        weight_source = "EMA"
-    else:
-        model.load_state_dict(saved["model"])
-        active_model = model.eval()
-        weight_source = "raw"
+    active_model, weight_source = build_trained_unet_from_payload(
+        saved,
+        device=device,
+        prefer_ema=(not args.no_ema),
+    )
 
     scheduler = build_noise_scheduler(
         sampler=args.sampler,
-        num_train_timesteps=int(cfg["timesteps"]),
-        schedule=str(cfg["schedule"]),
-        prediction_type=str(cfg["prediction_type"]),
+        num_train_timesteps=int(cfg["timesteps"]),  # type: ignore[index]
+        schedule=str(cfg["schedule"]),  # type: ignore[index]
+        prediction_type=str(cfg["prediction_type"]),  # type: ignore[index]
     )
     scheduler.set_timesteps(args.steps, device=device)
 
+    epoch_num = int(saved.get("epoch", -1)) + 1 if "epoch" in saved else None
+    step_num = saved.get("global_step")
+    ckpt_step_str = f"step={step_num}" if step_num is not None else (f"epoch={epoch_num}" if epoch_num else "safetensors")
     print(
-        f"Loaded {weight_source} weights from {ckpt_path} (epoch {int(saved['epoch']) + 1}) | "
+        f"Loaded {weight_source} weights from {ckpt_path} ({ckpt_step_str}) | "
         f"phases={num_phases} | materials={num_materials} | sampler={args.sampler} ({args.steps} steps)"
         + (f" | tiled={tiled_shape}" if tiled_shape else ""),
         flush=True,
     )
 
-    eval_specs = _build_eval_specs(args, cfg)
-    samples_subdir = (
-        f"samples_tiled_{tiled_shape[0]}x{tiled_shape[1]}x{tiled_shape[2]}"
-        if tiled_shape is not None
-        else "samples"
-    )
+    eval_specs = _build_eval_specs(args, cfg)  # type: ignore[arg-type]
+    if args.samples_subdir.strip():
+        samples_subdir = args.samples_subdir.strip()
+    elif tiled_shape is not None:
+        samples_subdir = f"samples_tiled_{tiled_shape[0]}x{tiled_shape[1]}x{tiled_shape[2]}"
+    else:
+        samples_subdir = "samples"
     out_dir = args.output_root / "results" / args.experiment / samples_subdir
     figures_dir = args.output_root / "results" / args.experiment / "figures"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -519,9 +508,10 @@ def main() -> None:
     provenance = {
         "experiment": args.experiment,
         "checkpoint": str(ckpt_path),
-        "epoch": int(saved["epoch"]) + 1,
+        "epoch": epoch_num,
+        "global_step": step_num,
         "weight_source": weight_source,
-        "is_pre_registered_ema": weight_source == "ema",
+        "is_pre_registered_ema": weight_source.lower() != "raw",
         "sampler": args.sampler,
         "steps": int(args.steps),
         "guidance_scale": float(args.guidance_scale),

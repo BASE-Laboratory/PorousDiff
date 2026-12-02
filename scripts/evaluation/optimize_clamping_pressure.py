@@ -46,9 +46,9 @@ from porousdiff.data import (
 from porousdiff.metrics import evaluate_multiphase_physics
 from porousdiff.models import (
     ContinuousLoadConditionedUNet,
-    EMAModel,
     build_noise_scheduler,
-    infer_use_ordinal_material_channel,
+    build_trained_unet_from_payload,
+    load_checkpoint_payload,
 )
 from porousdiff_workflows.optimization import (
     compute_transport_and_fom_record,
@@ -240,7 +240,7 @@ def main() -> None:
     parser.add_argument(
         "--run-openimpala",
         action="store_true",
-        help="Solve OpenImpala v4.6 PDE in-process across uncached realizations and dense sweep samples",
+        help="Solve OpenImpala v5.2 PDE in-process across uncached realizations and dense sweep samples",
     )
     parser.add_argument(
         "--allow-mixed-dense-estimator",
@@ -586,36 +586,15 @@ def main() -> None:
         )
         if ckpt_path is None:
             raise FileNotFoundError(f"Checkpoint not found for experiment {first_exp!r} under {args.output_root}")
-        saved = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-        cfg = saved["config"]
-        num_materials = int(cfg.get("num_materials", 1))
-        model = ContinuousLoadConditionedUNet(
-            channels=cfg["channels"],
-            attention_levels=cfg["attention_levels"],
-            num_res_blocks=int(cfg["num_res_blocks"]),
-            norm_num_groups=int(cfg["norm_groups"]),
-            load_min=float(cfg["load_min"]),
-            load_max=float(cfg["load_max"]),
-            use_flash_attention=(device.type == "cuda"),
-            conditioning_mode=str(cfg.get("conditioning_mode", "multiscale_fourier")),
-            num_phases=int(cfg.get("num_phases", 2)),
-            num_materials=num_materials,
-            ref_voxel_size_um=float(cfg.get("ref_voxel_size_um", 1.0)),
-            use_ordinal_material_channel=infer_use_ordinal_material_channel(saved),
-            cfg_mode=str(cfg.get("cfg_mode", "all")),
-        ).to(device)
-        if "ema" in saved:
-            ema = EMAModel(model)
-            ema.load_state_dict(saved["ema"])
-            active_model = ema.shadow_model.to(device).eval()
-        else:
-            model.load_state_dict(saved["model"])
-            active_model = model.eval()
+        saved = load_checkpoint_payload(ckpt_path, map_location="cpu")
+        cfg = saved["config"]  # type: ignore[assignment]
+        num_materials = int(cfg.get("num_materials", 1))  # type: ignore[union-attr]
+        active_model, _ = build_trained_unet_from_payload(saved, device=device, prefer_ema=True)
         sched = build_noise_scheduler(
             sampler="ddim",
-            num_train_timesteps=int(cfg["timesteps"]),
-            schedule=str(cfg["schedule"]),
-            prediction_type=str(cfg["prediction_type"]),
+            num_train_timesteps=int(cfg["timesteps"]),  # type: ignore[index]
+            schedule=str(cfg["schedule"]),  # type: ignore[index]
+            prediction_type=str(cfg["prediction_type"]),  # type: ignore[index]
         )
         sched.set_timesteps(args.steps, device=device)
         use_amp = device.type == "cuda"

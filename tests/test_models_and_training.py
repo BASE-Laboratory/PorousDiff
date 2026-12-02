@@ -157,7 +157,7 @@ def test_compression_safe_symmetry_never_mixes_z_with_xy() -> None:
 
     seen_variants = set()
     for sym_id in range(16):
-        aug = apply_compression_safe_symmetry(vol, sym_id)
+        aug = apply_compression_safe_symmetry(vol, sym_id, allow_z_flip=True)
         assert aug.shape == vol.shape
         m = directional_chord_metrics(aug, phase=1)
         assert m["solid_chord_z"] == pytest.approx(base_metrics["solid_chord_z"])
