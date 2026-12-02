@@ -38,6 +38,7 @@ from porousdiff.preprocessing import (
     compute_radial_ring_score,
     detect_valid_z_intervals,
     downsample_volume_rev,
+    encode_slice_multiphase_for_3d_halo,
     enumerate_cylinder_xy_positions,
     infer_material_name,
     load_overrides_table,
@@ -48,6 +49,7 @@ from porousdiff.preprocessing import (
     segment_slice_multiphase,
     split_xy_positions_with_buffer,
     split_z_intervals_with_buffer,
+    strip_partial_volume_carbon_halo_from_encoded,
 )
 
 SPYDER_DRIVE_ROOT = Path("D:/dry_samples")
@@ -510,15 +512,24 @@ def stream_bundle_single_scan(
             for z_idx in range(z_start, z_start + raw_window):
                 if z_idx not in slice_cache:
                     raw_slc = tifffile.imread(files[z_idx])
-                    seg_slc, _ = segment_slice_multiphase(
-                        raw_slc,
-                        delta_carbon=eff_delta_carbon,
-                        delta_coating=delta_coating,
-                        roi_mask=roi_mask,
-                        sigma=sigma,
-                        strip_halo_px=strip_halo_px,
-                    )
-                    slice_cache[z_idx] = seg_slc
+                    if delta_coating is not None and strip_halo_px > 0:
+                        slice_cache[z_idx] = encode_slice_multiphase_for_3d_halo(
+                            raw_slc,
+                            delta_carbon=eff_delta_carbon,
+                            delta_coating=delta_coating,
+                            roi_mask=roi_mask,
+                            sigma=sigma,
+                        )
+                    else:
+                        seg_slc, _ = segment_slice_multiphase(
+                            raw_slc,
+                            delta_carbon=eff_delta_carbon,
+                            delta_coating=delta_coating,
+                            roi_mask=roi_mask,
+                            sigma=sigma,
+                            strip_halo_px=0,
+                        )
+                        slice_cache[z_idx] = seg_slc
 
             slab = np.stack([slice_cache[z_idx] for z_idx in range(z_start, z_start + raw_window)], axis=0)
             for y, x in xy_list:
@@ -527,6 +538,10 @@ def stream_bundle_single_scan(
                 raw_patch = np.ascontiguousarray(
                     slab[:, y : y + raw_window, x : x + raw_window], dtype=np.uint8
                 )
+                if delta_coating is not None and strip_halo_px > 0:
+                    raw_patch = strip_partial_volume_carbon_halo_from_encoded(
+                        raw_patch, halo_px=strip_halo_px
+                    )
                 patch = downsample_volume_rev(raw_patch, factor=spatial_bin)
                 wf = float((patch >= 1).mean())
                 if min_white <= wf <= max_white:
@@ -564,22 +579,36 @@ def stream_bundle_single_scan(
             )
             for z_rel, z_idx in enumerate(range(z0_tall, z0_tall + tall_raw_d)):
                 raw_slc = tifffile.imread(files[z_idx])
-                seg_slc, _ = segment_slice_multiphase(
-                    raw_slc,
-                    delta_carbon=eff_delta_carbon,
-                    delta_coating=delta_coating,
-                    roi_mask=roi_mask,
-                    sigma=sigma,
-                    strip_halo_px=strip_halo_px,
-                )
+                if delta_coating is not None and strip_halo_px > 0:
+                    enc_slc = encode_slice_multiphase_for_3d_halo(
+                        raw_slc,
+                        delta_carbon=eff_delta_carbon,
+                        delta_coating=delta_coating,
+                        roi_mask=roi_mask,
+                        sigma=sigma,
+                    )
+                else:
+                    enc_slc, _ = segment_slice_multiphase(
+                        raw_slc,
+                        delta_carbon=eff_delta_carbon,
+                        delta_coating=delta_coating,
+                        roi_mask=roi_mask,
+                        sigma=sigma,
+                        strip_halo_px=0,
+                    )
                 for c_idx, (y, x) in enumerate(cand_xy):
-                    tall_raw_cols[c_idx, z_rel] = seg_slc[y : y + raw_window, x : x + raw_window]
+                    tall_raw_cols[c_idx, z_rel] = enc_slc[y : y + raw_window, x : x + raw_window]
 
             tall_accepted: list[np.ndarray] = []
             for c_idx in range(len(cand_xy)):
                 if len(tall_accepted) >= min(val_quota, 8):
                     break
-                tall_col = downsample_volume_rev(tall_raw_cols[c_idx], factor=spatial_bin)
+                raw_col = tall_raw_cols[c_idx]
+                if delta_coating is not None and strip_halo_px > 0:
+                    raw_col = strip_partial_volume_carbon_halo_from_encoded(
+                        raw_col, halo_px=strip_halo_px
+                    )
+                tall_col = downsample_volume_rev(raw_col, factor=spatial_bin)
                 wf_t = float((tall_col >= 1).mean())
                 if min_white <= wf_t <= max_white:
                     tall_accepted.append(tall_col)

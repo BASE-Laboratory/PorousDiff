@@ -235,6 +235,7 @@ def virtual_compress_volumes(
     num_steps: int = 50,
     invert_strength: float = 0.60,
     guidance_scale: float = 1.5,
+    guidance_scale_inv: float | None = None,
     material_id: int = 0,
     voxel_size_um: float = 1.0,
     batch_size: int = 4,
@@ -244,11 +245,10 @@ def virtual_compress_volumes(
 ) -> dict[float, np.ndarray]:
     """Transfer real low-load 3D XCT patches `[N, D, H, W]` (or `[D, H, W]`) to `target_loads`.
 
-    Inverts each batch of `source_volumes` ONCE at `source_load` (`invert_strength=0.60`
-    retains macroscopic in-plane XY fibre architecture while allowing Z pore collapse) and
-    branches the reverse DDIM trajectory across `target_loads`. Note that fixed-cube windows
-    represent statistical / mesoscale local microstructure conditioned on input latent structure,
-    not Lagrangian material-point tracking.
+    Inverts each batch of `source_volumes` ONCE at `source_load` using `guidance_scale_inv`
+    (defaulting to `guidance_scale` so forward and reverse DDIM ODE vector fields match
+    symmetrically, preserving exact `source_load -> source_load` specimen reconstruction) and
+    branches the reverse DDIM trajectory across `target_loads`.
     """
     vols = np.asarray(source_volumes, dtype=np.uint8)
     single_input = vols.ndim == 3
@@ -257,6 +257,7 @@ def virtual_compress_volumes(
     if vols.ndim != 4:
         raise ValueError(f"Expected 3D [D,H,W] or 4D [N,D,H,W] source_volumes, got {vols.shape}")
 
+    eff_inv_cfg = float(guidance_scale) if guidance_scale_inv is None else float(guidance_scale_inv)
     device = next(model.parameters()).device
     num_phases = model.num_phases
     per_load_batches: dict[float, list[np.ndarray]] = {float(tl): [] for tl in target_loads}
@@ -284,7 +285,7 @@ def virtual_compress_volumes(
             prediction_type=prediction_type,
             num_steps=num_steps,
             invert_strength=invert_strength,
-            guidance_scale_inv=1.0,
+            guidance_scale_inv=eff_inv_cfg,
             material_id=material_id,
             voxel_size_um=voxel_size_um,
             use_amp=use_amp,
@@ -293,7 +294,7 @@ def virtual_compress_volumes(
 
         for tl in target_loads:
             tl_f = float(tl)
-            eff_cfg = 1.0 if abs(tl_f - float(source_load)) < 1e-8 else guidance_scale
+            eff_cfg = eff_inv_cfg if abs(tl_f - float(source_load)) < 1e-8 else float(guidance_scale)
             phases_out, _ = ddim_denoise_from_inverted(
                 model=model,
                 x_inv=x_inv,

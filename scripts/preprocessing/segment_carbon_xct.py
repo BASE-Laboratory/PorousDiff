@@ -28,9 +28,12 @@ from porousdiff.preprocessing import (
     calibrate_delta_threshold,
     compute_radial_ring_score,
     detect_valid_z_intervals,
+    encode_slice_multiphase_for_3d_halo,
     make_circular_mask,
     resolve_tiff_directory,
     segment_slice_calibrated,
+    segment_slice_multiphase,
+    strip_partial_volume_carbon_halo_from_encoded,
 )
 
 
@@ -99,6 +102,8 @@ def process_single_dataset(
     max_ring_score: float,
     seam_margin: int,
     overwrite: bool,
+    coating_threshold: float | None = None,
+    strip_halo_px: int = 1,
 ) -> dict[str, object]:
     input_base = data_root / dataset_name
     tiff_dir = resolve_tiff_directory(input_base)
@@ -137,18 +142,51 @@ def process_single_dataset(
     ring_scores: list[float] = []
     slice_jumps: list[float] = []
     prev_sub: np.ndarray | None = None
+    encoded_slices: list[np.ndarray] | None = (
+        [] if (coating_threshold is not None and strip_halo_px > 0) else None
+    )
 
     for idx, path in enumerate(files, start=1):
         image = tifffile.imread(path)
-        binary, stats = segment_slice_calibrated(
-            image,
-            delta_threshold=delta_threshold,
-            roi_mask=roi_mask,
-            sigma=sigma,
-        )
-        tifffile.imwrite(output_dir / f"binary_{idx:04d}.tif", binary)
+        if coating_threshold is None:
+            binary, stats = segment_slice_calibrated(
+                image,
+                delta_threshold=delta_threshold,
+                roi_mask=roi_mask,
+                sigma=sigma,
+            )
+            tifffile.imwrite(output_dir / f"binary_{idx:04d}.tif", binary)
+            solid_fractions.append(stats["solid_fraction"])
+        elif encoded_slices is not None:
+            _, stats = segment_slice_multiphase(
+                image,
+                delta_carbon=delta_threshold,
+                delta_coating=coating_threshold,
+                roi_mask=roi_mask,
+                sigma=sigma,
+                strip_halo_px=0,
+            )
+            encoded_slices.append(
+                encode_slice_multiphase_for_3d_halo(
+                    image,
+                    delta_carbon=delta_threshold,
+                    delta_coating=coating_threshold,
+                    roi_mask=roi_mask,
+                    sigma=sigma,
+                )
+            )
+        else:
+            labels, stats = segment_slice_multiphase(
+                image,
+                delta_carbon=delta_threshold,
+                delta_coating=coating_threshold,
+                roi_mask=roi_mask,
+                sigma=sigma,
+                strip_halo_px=0,
+            )
+            tifffile.imwrite(output_dir / f"binary_{idx:04d}.tif", labels)
+            solid_fractions.append(stats["solid_fraction"])
 
-        solid_fractions.append(stats["solid_fraction"])
         pore_modes.append(stats["pore_mode"])
         ring_scores.append(compute_radial_ring_score(image))
 
@@ -161,6 +199,16 @@ def process_single_dataset(
 
         if idx % 50 == 0 or idx == len(files):
             print(f"[{dataset_name}] Processed {idx}/{len(files)} slices", flush=True)
+
+    if encoded_slices is not None:
+        cleaned_vol = strip_partial_volume_carbon_halo_from_encoded(
+            np.stack(encoded_slices, axis=0),
+            halo_px=strip_halo_px,
+        )
+        for z_idx in range(cleaned_vol.shape[0]):
+            slc = np.where(roi_mask, cleaned_vol[z_idx], 0).astype(np.uint8)
+            tifffile.imwrite(output_dir / f"binary_{z_idx + 1:04d}.tif", slc)
+            solid_fractions.append(float((slc[roi_mask] >= 1).mean()))
 
     if len(slice_jumps) > 1:
         slice_jumps[0] = slice_jumps[1]
@@ -263,6 +311,18 @@ def main() -> None:
     parser.add_argument("--min-interval-length", type=int, default=96)
     parser.add_argument("--max-ring-score", type=float, default=0.15)
     parser.add_argument("--seam-margin", type=int, default=12)
+    parser.add_argument(
+        "--coating-threshold",
+        type=float,
+        default=None,
+        help="Optional 3-phase active-coating threshold above pore mode (enables 3D halo stripping)",
+    )
+    parser.add_argument(
+        "--strip-halo-px",
+        type=int,
+        default=1,
+        help="3D isotropic partial-volume carbon halo cleanup radius in voxels when --coating-threshold is set",
+    )
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
 
@@ -309,6 +369,8 @@ def main() -> None:
             max_ring_score=args.max_ring_score,
             seam_margin=args.seam_margin,
             overwrite=args.overwrite,
+            coating_threshold=args.coating_threshold,
+            strip_halo_px=args.strip_halo_px,
         )
 
 

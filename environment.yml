@@ -9,8 +9,9 @@ dependencies:
   - pip:
       - torch>=2.4
       - torchvision
-      - monai>=1.4
+      - monai==1.6.2
       - einops>=0.7
+      - safetensors>=0.4.5
       - numpy>=1.26
       - scipy>=1.11
       - scikit-image>=0.22

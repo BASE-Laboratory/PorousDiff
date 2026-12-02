@@ -66,14 +66,19 @@ def resolve_checkpoint_path(
     experiment: str,
     explicit_checkpoint: Path | None = None,
 ) -> Path | None:
-    """Locate `explicit_checkpoint` (absolute or relative to experiment ckpt_dir), `best_val.pth`, or `latest.pth`."""
+    """Locate `explicit_checkpoint`, `best_sample.pth`, `latest.pth`, `ema_weights.safetensors`, or `best_val.pth`.
+
+    Prioritizes sample-validated (`best_sample.pth`) and converged EMA (`latest.pth` / `ema_weights.safetensors`)
+    over single-timestep denoising MSE (`best_val.pth`), since low single-step denoising loss does not
+    guarantee realistic porous topology.
+    """
     ckpt_dir = Path(output_root) / "checkpoints" / experiment
     if explicit_checkpoint is not None:
         if explicit_checkpoint.is_file():
             return explicit_checkpoint
         rel_cand = ckpt_dir / explicit_checkpoint
         return rel_cand if rel_cand.is_file() else None
-    for name in ("best_val.pth", "latest.pth"):
+    for name in ("best_sample.pth", "latest.pth", "ema_weights.safetensors", "best_val.pth"):
         cand = ckpt_dir / name
         if cand.is_file():
             return cand
@@ -124,6 +129,24 @@ def resolve_manifest_state_subset(
     return resolved
 
 
+def _read_checkpoint_config_only(ckpt_path: Path) -> dict[str, object]:
+    """Read `config` dict from either `.safetensors` header metadata or `.pth` checkpoint."""
+    if ckpt_path.suffix.lower() == ".safetensors":
+        import json
+        from safetensors import safe_open
+
+        with safe_open(str(ckpt_path), framework="pt", device="cpu") as handle:
+            meta = handle.metadata() or {}
+        cfg_raw = meta.get("config_json", "")
+        if cfg_raw:
+            return dict(json.loads(cfg_raw))
+        sidecar = ckpt_path.with_name("config.json")
+        return dict(json.loads(sidecar.read_text())) if sidecar.is_file() else {}
+    saved = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    cfg = saved.get("config", {})
+    return dict(cfg) if isinstance(cfg, Mapping) else {}
+
+
 def resolve_use_stress_kpa_from_checkpoints(
     output_root: Path,
     experiments: Sequence[str],
@@ -143,8 +166,7 @@ def resolve_use_stress_kpa_from_checkpoints(
             explicit_checkpoint=explicit_checkpoint if idx == 0 else None,
         )
         if ckpt_p is not None:
-            saved = torch.load(ckpt_p, map_location="cpu", weights_only=False)
-            cfg = saved.get("config", {})
+            cfg = _read_checkpoint_config_only(ckpt_p)
             units_by_exp[exp] = bool(cfg.get("use_stress_kpa", False))
 
     if not units_by_exp:
@@ -158,29 +180,51 @@ def resolve_use_stress_kpa_from_checkpoints(
     return next(iter(unique_units)), True
 
 
+def symmetry_group_order(allow_z_flip: bool = False, allow_xy_rot90: bool = True) -> int:
+    """Return number of distinct symmetries under `(allow_z_flip, allow_xy_rot90)`."""
+    inplane = 8 if allow_xy_rot90 else 4
+    return inplane * (2 if allow_z_flip else 1)
+
+
 def apply_compression_safe_symmetry(
     patch: np.ndarray,
     sym_id: int,
-    allow_z_flip: bool = True,
+    allow_z_flip: bool = False,
+    allow_xy_rot90: bool = True,
 ) -> np.ndarray:
-    """Apply symmetries of `D_4(XY) x Z_2(Z)` (16) or `D_4(XY)` (8) preserving compression axis Z.
+    """Apply compression-axis-preserving symmetries in `D_4(XY)` (`8`) or `D_2(XY)` (`4`) x `Z_2(Z)`.
 
     Axis 0 (`Z`) is the vertical compression plunger axis; axes 1 and 2 (`Y, X`)
-    span the isotropic carbon-felt sheet plane. Never swaps `Z` with `X` or `Y`.
-    Set `allow_z_flip=False` to preserve directional plunger-vs-base Z compaction gradients.
+    span the sheet plane. Never swaps `Z` with `X` or `Y`.
+    - `allow_z_flip=False` (default) preserves directional plunger-to-base Z compaction gradients.
+    - `allow_xy_rot90=False` restricts in-plane symmetries to `180°` rotations and `X`/`Y` flips
+      (`D_2(XY)`, never swapping `X` with `Y`), preserving carded/needled machine-direction anisotropy.
     """
-    code = int(sym_id) % (16 if allow_z_flip else 8)
-    rot_k = code & 0b11
-    flip_y = bool((code >> 2) & 0b1)
-    flip_z = bool((code >> 3) & 0b1) if allow_z_flip else False
-
+    order = symmetry_group_order(allow_z_flip=allow_z_flip, allow_xy_rot90=allow_xy_rot90)
+    code = int(sym_id) % order
     out = patch
-    if rot_k:
-        out = np.rot90(out, k=rot_k, axes=(1, 2))
-    if flip_y:
-        out = np.flip(out, axis=1)
-    if flip_z:
-        out = np.flip(out, axis=0)
+
+    if allow_xy_rot90:
+        rot_k = code & 0b11
+        flip_y = bool((code >> 2) & 0b1)
+        flip_z = bool((code >> 3) & 0b1) if allow_z_flip else False
+        if rot_k:
+            out = np.rot90(out, k=rot_k, axes=(1, 2))
+        if flip_y:
+            out = np.flip(out, axis=1)
+        if flip_z:
+            out = np.flip(out, axis=0)
+    else:
+        flip_x = bool(code & 0b1)
+        flip_y = bool((code >> 1) & 0b1)
+        flip_z = bool((code >> 2) & 0b1) if allow_z_flip else False
+        if flip_x:
+            out = np.flip(out, axis=2)
+        if flip_y:
+            out = np.flip(out, axis=1)
+        if flip_z:
+            out = np.flip(out, axis=0)
+
     return np.ascontiguousarray(out)
 
 
@@ -322,7 +366,8 @@ class LoadConditionedPatchDataset(Dataset):
         version: str = "carbon_calibrated_v1",
         augment: bool = False,
         num_phases: int = 2,
-        allow_z_flip: bool = True,
+        allow_z_flip: bool = False,
+        allow_xy_rot90: bool = True,
     ) -> None:
         if split not in ("train", "val"):
             raise ValueError(f"Invalid split {split!r}; expected 'train' or 'val'")
@@ -337,6 +382,7 @@ class LoadConditionedPatchDataset(Dataset):
         self.augment = augment
         self.num_phases = num_phases
         self.allow_z_flip = allow_z_flip
+        self.allow_xy_rot90 = allow_xy_rot90
 
         expected_shape = (patch_size, patch_size, patch_size)
         volume_blocks: list[np.ndarray] = []
@@ -361,8 +407,16 @@ class LoadConditionedPatchDataset(Dataset):
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         patch = self.patches[index]
         if self.augment:
-            sym_id = random.randrange(16 if self.allow_z_flip else 8)
-            patch = apply_compression_safe_symmetry(patch, sym_id, allow_z_flip=self.allow_z_flip)
+            order = symmetry_group_order(
+                allow_z_flip=self.allow_z_flip, allow_xy_rot90=self.allow_xy_rot90
+            )
+            sym_id = random.randrange(order)
+            patch = apply_compression_safe_symmetry(
+                patch,
+                sym_id,
+                allow_z_flip=self.allow_z_flip,
+                allow_xy_rot90=self.allow_xy_rot90,
+            )
 
         image = encode_phases_to_channels(patch, num_phases=self.num_phases)
         load_val = torch.tensor(float(self.loads[index]), dtype=torch.float32)
@@ -389,7 +443,8 @@ class MultiElectrodePatchDataset(Dataset):
         version: str = "carbon_calibrated_v1",
         num_phases: int = 3,
         augment: bool = False,
-        allow_z_flip: bool = True,
+        allow_z_flip: bool = False,
+        allow_xy_rot90: bool = True,
     ) -> None:
         if split not in ("train", "val"):
             raise ValueError(f"Invalid split {split!r}; expected 'train' or 'val'")
@@ -403,6 +458,7 @@ class MultiElectrodePatchDataset(Dataset):
         self.num_phases = num_phases
         self.augment = augment
         self.allow_z_flip = allow_z_flip
+        self.allow_xy_rot90 = allow_xy_rot90
 
         expected_shape = (patch_size, patch_size, patch_size)
         vol_blocks: list[np.ndarray] = []
@@ -467,8 +523,16 @@ class MultiElectrodePatchDataset(Dataset):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         patch = self.patches[index]
         if self.augment:
-            sym_id = random.randrange(16 if self.allow_z_flip else 8)
-            patch = apply_compression_safe_symmetry(patch, sym_id, allow_z_flip=self.allow_z_flip)
+            order = symmetry_group_order(
+                allow_z_flip=self.allow_z_flip, allow_xy_rot90=self.allow_xy_rot90
+            )
+            sym_id = random.randrange(order)
+            patch = apply_compression_safe_symmetry(
+                patch,
+                sym_id,
+                allow_z_flip=self.allow_z_flip,
+                allow_xy_rot90=self.allow_xy_rot90,
+            )
 
         image = encode_phases_to_channels(patch, num_phases=self.num_phases)
         load_val = torch.tensor(float(self.loads[index]), dtype=torch.float32)

@@ -2,7 +2,7 @@
 
 from porousdiff.io import export_volume_ome_zarr, load_volume_array, to_basecoat_volume
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"
 
 __all__ = [
     "__version__",

@@ -29,6 +29,7 @@ from porousdiff.data import (
     load_split_patches,
     resolve_patch_split_dir,
 )
+from porousdiff.metrics import directional_chord_metrics, specific_surface_area
 
 
 def audit_manifest_bundle(
@@ -38,6 +39,7 @@ def audit_manifest_bundle(
     patch_size: int | None = None,
     include_repeats: bool = False,
     monotonic_slack: float = 0.015,
+    inplane_anisotropy_warn_tol: float = 0.10,
     require_tall_reference: bool = False,
 ) -> dict[str, object]:
     """Run Gate 0 readiness checks on `manifest_path` and return a structured audit report."""
@@ -131,6 +133,9 @@ def audit_manifest_bundle(
         val_sf = float("nan")
         n_train = 0
         n_val = 0
+        solid_xy_ratio = float("nan")
+        z_top_bottom_delta = float("nan")
+        ssa_mc_cc_ratio = float("nan")
         try:
             tr_vols = load_split_patches(train_dir, expected_shape=expected_shape)
             n_train = int(tr_vols.shape[0])
@@ -141,6 +146,27 @@ def audit_manifest_bundle(
             va_vols = load_split_patches(val_dir, expected_shape=expected_shape)
             n_val = int(va_vols.shape[0])
             val_sf = float((va_vols >= 1).mean())
+            sample_sub = va_vols[: min(4, n_val)]
+            xy_ratios = [
+                directional_chord_metrics(v >= 1, phase=1)["solid_inplane_x_over_y"]
+                for v in sample_sub
+            ]
+            solid_xy_ratio = float(sum(xy_ratios) / max(1, len(xy_ratios)))
+            if math.isfinite(solid_xy_ratio) and abs(solid_xy_ratio - 1.0) > inplane_anisotropy_warn_tol:
+                warnings.append(
+                    f"[{st}] In-plane solid chord X/Y ratio = {solid_xy_ratio:.3f} deviates from 1.0 by "
+                    f">{inplane_anisotropy_warn_tol:.2f}; inspect carded/needled machine direction and pass --no-xy-rot90."
+                )
+            half_d = max(1, eff_patch_size // 2)
+            top_sf = float((va_vols[:, :half_d] >= 1).mean())
+            bot_sf = float((va_vols[:, half_d:] >= 1).mean())
+            z_top_bottom_delta = top_sf - bot_sf
+            vox_safe = vox if (math.isfinite(vox) and vox > 0.0) else 1.0
+            mc_cc_vals = [
+                specific_surface_area(v >= 1, voxel_size=vox_safe)["ssa_mc_over_cc_ratio"]
+                for v in sample_sub
+            ]
+            ssa_mc_cc_ratio = float(sum(mc_cc_vals) / max(1, len(mc_cc_vals)))
         except Exception as exc:
             errors.append(f"[{st}] Failed to load val patches ({val_dir}): {exc}")
 
@@ -172,6 +198,9 @@ def audit_manifest_bundle(
                 "n_val": n_val,
                 "has_tall_patches": has_tall,
                 "num_phases": int(sc.get("num_phases", 2)),  # type: ignore[arg-type]
+                "solid_inplane_x_over_y": round(solid_xy_ratio, 4) if math.isfinite(solid_xy_ratio) else None,
+                "z_top_minus_bottom_sf": round(z_top_bottom_delta, 5) if math.isfinite(z_top_bottom_delta) else None,
+                "ssa_mc_over_cc_ratio": round(ssa_mc_cc_ratio, 4) if math.isfinite(ssa_mc_cc_ratio) else None,
             }
         )
 

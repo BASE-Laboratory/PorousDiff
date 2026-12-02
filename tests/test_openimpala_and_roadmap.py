@@ -358,12 +358,13 @@ def test_end_to_end_run_openimpala_cli_and_newman_asr(tmp_path: Path) -> None:
     assert mat_opt["estimator_mode"] == "openimpala"
     assert opt_json["tio2_anode"]["porousdiff_dense"]["estimator_mode"] == "openimpala"
     assert mat_opt["newman_asr"]["cell_architecture"] == "static_swagelok_coin_pouch"
-    assert mat_opt["newman_asr"]["kinetic_area_convention"] == "cauchy_crofton_2_3"
+    assert mat_opt["newman_asr"]["kinetic_area_convention"] == "marching_cubes"
     assert all(math.isfinite(pt["constriction_factor_z"]) for pt in mat_opt["discrete_points"])
 
-    # Direct unit check of Cauchy-Crofton default vs raw option
+    # Direct unit check of marching_cubes default, Cauchy-Crofton fallback, and raw option
     dummy_rec_cc = compute_transport_and_fom_record(
-        {"solid_fraction": 0.2, "porosity": 0.8, "ssa_total": 0.30, "geodesic_tortuosity_z": 1.2}
+        {"solid_fraction": 0.2, "porosity": 0.8, "ssa_total": 0.30, "geodesic_tortuosity_z": 1.2},
+        ssa_mode="cauchy_crofton",
     )
     dummy_rec_raw = compute_transport_and_fom_record(
         {"solid_fraction": 0.2, "porosity": 0.8, "ssa_total": 0.30, "geodesic_tortuosity_z": 1.2},
@@ -373,7 +374,7 @@ def test_end_to_end_run_openimpala_cli_and_newman_asr(tmp_path: Path) -> None:
         dummy_rec_raw["active_wired_interface"] * CAUCHY_CROFTON_3D_FACTOR, rel=1e-6
     )
     res_direct = find_optimal_clamping_pressure({50.0: [dummy_rec_cc], 150.0: [dummy_rec_cc]}, n_bootstrap=0)
-    assert res_direct["newman_asr"]["kinetic_area_convention"] == "cauchy_crofton_2_3"
+    assert res_direct["newman_asr"]["kinetic_area_convention"] == "marching_cubes"
 
 
 def test_lagrangian_slab_virtual_compression_and_cli(tmp_path: Path) -> None:

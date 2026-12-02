@@ -9,24 +9,66 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
 #SBATCH --time=12:00:00
-#SBATCH --output=/projects/u6uc/asif/logs/beamtime-mult-%j.out
-#SBATCH --error=/projects/u6uc/asif/logs/beamtime-mult-%j.err
+#SBATCH --signal=B:USR1@600
+#SBATCH --output=logs/%x-%j.out
+#SBATCH --error=logs/%x-%j.err
 
 set -euo pipefail
 
-export POROUSDIFF_ROOT="${POROUSDIFF_ROOT:-/projects/u6uc/asif}"
-CODE_DIR="${CODE_DIR:-${POROUSDIFF_ROOT}/code/PorousDiff}"
+if [ -n "${POROUSDIFF_ROOT:-}" ]; then
+    CODE_DIR="${CODE_DIR:-${POROUSDIFF_ROOT}/code/PorousDiff}"
+    if [ ! -d "$CODE_DIR" ]; then
+        CODE_DIR="${SLURM_SUBMIT_DIR:-$PWD}"
+    fi
+else
+    CODE_DIR="${CODE_DIR:-${SLURM_SUBMIT_DIR:-$PWD}}"
+    export POROUSDIFF_ROOT="$CODE_DIR"
+fi
 VENV_DIR="${VENV_DIR:-${POROUSDIFF_ROOT}/.venv}"
+if [ ! -d "$VENV_DIR" ] && [ -d "${CODE_DIR}/.venv" ]; then
+    VENV_DIR="${CODE_DIR}/.venv"
+fi
 DATA_ROOT="${DATA_ROOT:-${POROUSDIFF_ROOT}/data/carbon_virgin}"
 MANIFEST="${MANIFEST:-${DATA_ROOT}/bundle_manifest.json}"
 
+mkdir -p logs "${CODE_DIR}/logs"
 cd "$CODE_DIR"
 source "$VENV_DIR/bin/activate"
 export PYTHONPATH="${CODE_DIR}:${PYTHONPATH:-}"
 
+ACTIVE_PID=""
+PREEMPTED=0
+_forward_preempt_signal() {
+    local sig="$1"
+    PREEMPTED=1
+    echo "[Slurm signal ${sig}] Forwarding to child PID=${ACTIVE_PID:-none} for mid-epoch checkpoint..." >&2
+    if [ -n "$ACTIVE_PID" ] && kill -0 "$ACTIVE_PID" 2>/dev/null; then
+        kill -s "$sig" "$ACTIVE_PID" 2>/dev/null || true
+        wait "$ACTIVE_PID" || true
+    fi
+    exit 0
+}
+trap '_forward_preempt_signal USR1' USR1
+trap '_forward_preempt_signal TERM' TERM
+
+run_preemptible() {
+    "$@" &
+    ACTIVE_PID=$!
+    set +e
+    wait "$ACTIVE_PID"
+    local rc=$?
+    set -e
+    ACTIVE_PID=""
+    if [ "$PREEMPTED" -eq 1 ]; then
+        exit 0
+    fi
+    return "$rc"
+}
+
 EXPERIMENT="${EXPERIMENT:-beamtime_multiplier_96}"
 VERSION="${VERSION:-carbon_calibrated_v1}"
-EPOCHS="${EPOCHS:-100}"
+MAX_TRAIN_STEPS="${MAX_TRAIN_STEPS:-15000}"
+EPOCHS="${EPOCHS:-1000}"
 PATCH_SIZE="${PATCH_SIZE:-96}"
 SEEDS="${SEEDS:-42 43 44}"
 read -r -a SEED_ARR <<< "$SEEDS"
@@ -48,6 +90,11 @@ fi
 PHYSICS_ARGS=()
 if [ "${PHYSICS_LOSS:-1}" = "1" ]; then
     PHYSICS_ARGS+=(--physics-loss)
+fi
+
+EXTRA_TRAIN=()
+if [ -n "${EXTRA_TRAIN_ARGS:-}" ]; then
+    read -r -a EXTRA_TRAIN <<< "$EXTRA_TRAIN_ARGS"
 fi
 
 FIRST_SEED_EXP="$EXPERIMENT"
@@ -72,7 +119,7 @@ elif [ "${USE_STRESS_KPA:-auto}" = "auto" ]; then
 fi
 
 echo "Started Beamtime Multiplier pipeline: $(date -u)"
-echo "Manifest: $MANIFEST | Base Experiment: $EXPERIMENT | Seeds: ${SEED_ARR[*]}"
+echo "Manifest: $MANIFEST | Base Experiment: $EXPERIMENT | Seeds: ${SEED_ARR[*]} | Steps: $MAX_TRAIN_STEPS"
 nvidia-smi
 
 EXP_LIST=()
@@ -90,7 +137,7 @@ for SEED_VAL in "${SEED_ARR[@]}"; do
         RESUME_ARGS+=(--resume)
     fi
 
-    python -u scripts/training/train_carbon_conditional_96.py \
+    run_preemptible python -u scripts/training/train_carbon_conditional_96.py \
         --experiment "$CUR_EXP" \
         --seed "$SEED_VAL" \
         --data-root "$DATA_ROOT" \
@@ -98,6 +145,11 @@ for SEED_VAL in "${SEED_ARR[@]}"; do
         --version "$VERSION" \
         --patch-size "$PATCH_SIZE" \
         --balanced-sampling \
+        --fourier-max-period "${FOURIER_MAX_PERIOD:-1.5}" \
+        --max-train-steps "$MAX_TRAIN_STEPS" \
+        --lr-schedule "${LR_SCHEDULE:-cosine}" \
+        --warmup-steps "${WARMUP_STEPS:-500}" \
+        --sample-val-every-steps "${SAMPLE_VAL_EVERY_STEPS:-2500}" \
         --epochs "$EPOCHS" \
         --batch-size "${BATCH_SIZE:-4}" \
         --grad-accum "${GRAD_ACCUM:-2}" \
@@ -108,6 +160,7 @@ for SEED_VAL in "${SEED_ARR[@]}"; do
         "${PHYSICS_ARGS[@]}" \
         "${INCLUDE_ARGS[@]}" \
         "${EXCLUDE_ARGS[@]}" \
+        "${EXTRA_TRAIN[@]}" \
         "${RESUME_ARGS[@]}"
 
     HAS_OPENIMPALA=0
@@ -125,7 +178,7 @@ for SEED_VAL in "${SEED_ARR[@]}"; do
         fi
     fi
 
-    python -u scripts/evaluation/sample_carbon_conditional_96.py \
+    run_preemptible python -u scripts/evaluation/sample_carbon_conditional_96.py \
         --experiment "$CUR_EXP" \
         --seed "$SEED_VAL" \
         --manifest-json "$MANIFEST" \
@@ -153,11 +206,11 @@ if [ "${RUN_OPENIMPALA:-1}" = "1" ]; then
     if python -c "import openimpala" >/dev/null 2>&1; then
         OI_BENCH_ARGS+=(--run-openimpala)
     else
-        echo "Warning: openimpala not installed in $VENV_DIR; exported OpenImpala TIFF/INI suite without in-process PDE solve."
+        echo "Warning: openimpala not installed in $VENV_DIR; exported OpenImpala suite without in-process PDE solve."
     fi
 fi
 
-python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
+run_preemptible python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
     --experiments "porousdiff=${EXP_CSV}" \
     --data-root "$DATA_ROOT" \
     --out-dir "$OUT_BENCH" \
@@ -176,7 +229,7 @@ if [ "${RUN_OPENIMPALA:-1}" = "1" ] && python -c "import openimpala" >/dev/null 
     OI_CLAMP_ARGS+=(--run-openimpala)
 fi
 
-python -u scripts/evaluation/optimize_clamping_pressure.py \
+run_preemptible python -u scripts/evaluation/optimize_clamping_pressure.py \
     --experiments "porousdiff=${EXP_CSV}" \
     --data-root "$DATA_ROOT" \
     --out-dir "$OUT_CLAMP" \
@@ -194,7 +247,7 @@ if [ -n "${SLAB_SCAN_NPY:-}" ] && [ -f "$SLAB_SCAN_NPY" ]; then
     if [ -n "${SLAB_SOLID_FRACTIONS:-}" ]; then
         SLAB_RATIO_ARGS+=(--target-solid-fractions "$SLAB_SOLID_FRACTIONS")
     fi
-    python -u scripts/evaluation/virtual_compress_scan.py \
+    run_preemptible python -u scripts/evaluation/virtual_compress_scan.py \
         --input "$SLAB_SCAN_NPY" \
         --experiment "$FIRST_SEED_EXP" \
         --out-dir "${POROUSDIFF_ROOT}/results/${EXPERIMENT}/virtual_compression_lagrangian" \

@@ -214,6 +214,7 @@ results/
 *.pth
 *.pt
 *.ckpt
+*.safetensors
 *.npy
 *.npz
 *.tif

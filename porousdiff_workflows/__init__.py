@@ -1,4 +1,4 @@
-"""Layer 4 coupled evaluation workflows: PorousDiff + basecoat + OpenImpala v5.1 + K11 DIAD XRD."""
+"""Layer 4 coupled evaluation workflows: PorousDiff + basecoat v0.3.0 + OpenImpala v5.2.0 + K11 DIAD XRD."""
 
 from porousdiff_workflows.optimization import (
     NEWMAN_REGIMES,
