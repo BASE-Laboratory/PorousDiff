@@ -575,6 +575,71 @@ def _eval_multidiffusion_tiles(
     return pred_accum / weight_norm
 
 
+def _build_tile_grid_and_weights(
+    target_shape: tuple[int, int, int],
+    patch_size: int,
+    overlap: float,
+    device: torch.device,
+) -> tuple[list[tuple[int, int, int]], list[torch.Tensor], torch.Tensor]:
+    d_full, h_full, w_full = target_shape
+    z_starts = _compute_tile_starts(d_full, patch_size, overlap)
+    y_starts = _compute_tile_starts(h_full, patch_size, overlap)
+    x_starts = _compute_tile_starts(w_full, patch_size, overlap)
+    coords = [(z0, y0, x0) for z0 in z_starts for y0 in y_starts for x0 in x_starts]
+
+    tile_weights = [
+        _build_3d_tile_weight(patch_size, z0, y0, x0, (d_full, h_full, w_full), device)
+        for (z0, y0, x0) in coords
+    ]
+    weight_norm = torch.zeros((1, 1, d_full, h_full, w_full), device=device, dtype=torch.float32)
+    for (z0, y0, x0), tw in zip(coords, tile_weights):
+        weight_norm[:, :, z0 : z0 + patch_size, y0 : y0 + patch_size, x0 : x0 + patch_size] += tw
+    return coords, tile_weights, weight_norm.clamp(min=1e-6)
+
+
+def _decode_mass_conserving_phases(
+    *,
+    raw_np: np.ndarray,
+    x0_clean_np: np.ndarray,
+    source_vol: np.ndarray,
+    prewarped_shape: tuple[int, int, int],
+    phi_0: float,
+    ratio: float,
+    target_solid_fraction: float | None,
+    num_phases: int,
+) -> np.ndarray:
+    n_total = int(np.prod(prewarped_shape))
+    expected_phi = (
+        min(0.95, float(target_solid_fraction))
+        if target_solid_fraction is not None
+        else min(0.95, phi_0 / max(ratio, 1e-6))
+    )
+    n_solid_target = min(n_total, int(round(expected_phi * float(n_total))))
+    solid_field = raw_np[0, 0] + 0.05 * x0_clean_np[0, 0]
+    out_vol = np.zeros(prewarped_shape, dtype=np.uint8)
+    if 0 < n_solid_target < n_total:
+        flat_idx = np.argpartition(solid_field.ravel(), -n_solid_target)[-n_solid_target:]
+        solid_mask = np.zeros(n_total, dtype=bool)
+        solid_mask[flat_idx] = True
+        solid_mask_3d = solid_mask.reshape(prewarped_shape)
+        out_vol[solid_mask_3d] = 1
+        if num_phases == 3 and raw_np.shape[1] >= 2:
+            coat_phi_0 = float((source_vol == 2).mean())
+            expected_coat_phi = min(
+                expected_phi,
+                coat_phi_0 * (expected_phi / max(phi_0, 1e-8)) if phi_0 > 0.0 else 0.0,
+            )
+            n_coat_target = min(n_solid_target, int(round(expected_coat_phi * float(n_total))))
+            if n_coat_target > 0:
+                coat_scores = raw_np[0, 1][solid_mask_3d] + 0.05 * x0_clean_np[0, 1][solid_mask_3d]
+                coat_sub = np.argpartition(coat_scores, -n_coat_target)[-n_coat_target:]
+                solid_coords = np.flatnonzero(solid_mask)
+                out_vol.ravel()[solid_coords[coat_sub]] = 2
+    elif n_solid_target >= n_total:
+        out_vol[...] = 1
+    return out_vol
+
+
 @torch.inference_mode()
 def generate_tiled_3d(
     model: ContinuousLoadConditionedUNet,
@@ -592,27 +657,16 @@ def generate_tiled_3d(
     amp_dtype: torch.dtype = torch.float32,
     generator: torch.Generator | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Seamless 3D MultiDiffusion synthesizing `target_shape = (D, H, W)` >= `patch_size^3`."""
+    """3D MultiDiffusion synthesizing `target_shape = (D, H, W)` >= `patch_size^3`."""
     if not 0.1 <= overlap <= 0.85:
         raise ValueError(f"overlap must be in [0.1, 0.85], got {overlap}")
     d_full, h_full, w_full = (int(s) for s in target_shape)
     device = next(model.parameters()).device
     data_ch = model.data_channels
 
-    z_starts = _compute_tile_starts(d_full, patch_size, overlap)
-    y_starts = _compute_tile_starts(h_full, patch_size, overlap)
-    x_starts = _compute_tile_starts(w_full, patch_size, overlap)
-    coords = [(z0, y0, x0) for z0 in z_starts for y0 in y_starts for x0 in x_starts]
-
-    tile_weights = [
-        _build_3d_tile_weight(patch_size, z0, y0, x0, (d_full, h_full, w_full), device)
-        for (z0, y0, x0) in coords
-    ]
-    weight_norm = torch.zeros((1, 1, d_full, h_full, w_full), device=device, dtype=torch.float32)
-    for (z0, y0, x0), tw in zip(coords, tile_weights):
-        weight_norm[:, :, z0 : z0 + patch_size, y0 : y0 + patch_size, x0 : x0 + patch_size] += tw
-    weight_norm = weight_norm.clamp(min=1e-6)
-
+    coords, tile_weights, weight_norm = _build_tile_grid_and_weights(
+        (d_full, h_full, w_full), patch_size, overlap, device
+    )
     image = torch.randn(
         (batch_size, data_ch, d_full, h_full, w_full),
         generator=generator,
@@ -671,14 +725,7 @@ def virtual_compress_lagrangian_slab(
     amp_dtype: torch.dtype = torch.float32,
     seed: int = 42,
 ) -> tuple[np.ndarray, dict[str, float]]:
-    """Mass-conserving Lagrangian slab virtual compression via affine Z-prewarping + MultiDiffusion DDIM.
-
-    Maps a tall uncompressed specimen slab `(Z_0, Y, X)` (`Z_0 >= patch_size`) to physical
-    compressed height `Z_comp = max(patch_size, round(Z_0 * ratio))`, then runs moderate-noise
-    (`refine_strength = 0.35`) 3D Hann-tiled MultiDiffusion DDIM denoising conditioned on
-    `target_load` to restore circular carbon-fiber cross-sections and realistic `0-1-2` catalyst
-    pinch junctions while preserving exact macroscopic solid/coating mass conservation.
-    """
+    """Mass-conserving Lagrangian slab virtual compression via affine Z-prewarping + MultiDiffusion DDIM."""
     vol = np.asarray(source_volume, dtype=np.uint8)
     if vol.ndim != 3:
         raise ValueError(f"Expected 3D source_volume (Z_0, Y, X), got shape {vol.shape}")
@@ -692,11 +739,7 @@ def virtual_compress_lagrangian_slab(
         phi_0, target_solid_fraction=target_solid_fraction, compression_ratio=compression_ratio
     )
     ideal_d = int(round(float(vol.shape[0]) * ratio))
-    out_d = (
-        max(patch_size, int(output_depth))
-        if output_depth is not None
-        else max(patch_size, ideal_d)
-    )
+    out_d = max(patch_size, int(output_depth)) if output_depth is not None else max(patch_size, ideal_d)
     mirror_frac = compute_mirror_tiled_fraction(
         source_depth=int(vol.shape[0]),
         output_depth=out_d,
@@ -727,20 +770,9 @@ def virtual_compress_lagrangian_slab(
     asc_steps = _build_safe_ddim_schedule(
         ab_cpu, num_steps=num_steps, invert_strength=refine_strength
     )
-
-    d_full, h_full, w_full = prewarped.shape
-    z_starts = _compute_tile_starts(d_full, patch_size, overlap)
-    y_starts = _compute_tile_starts(h_full, patch_size, overlap)
-    x_starts = _compute_tile_starts(w_full, patch_size, overlap)
-    coords = [(z0, y0, x0) for z0 in z_starts for y0 in y_starts for x0 in x_starts]
-    tile_weights = [
-        _build_3d_tile_weight(patch_size, z0, y0, x0, (d_full, h_full, w_full), device)
-        for (z0, y0, x0) in coords
-    ]
-    weight_norm = torch.zeros((1, 1, d_full, h_full, w_full), device=device, dtype=torch.float32)
-    for (z0, y0, x0), tw in zip(coords, tile_weights):
-        weight_norm[:, :, z0 : z0 + patch_size, y0 : y0 + patch_size, x0 : x0 + patch_size] += tw
-    weight_norm = weight_norm.clamp(min=1e-6)
+    coords, tile_weights, weight_norm = _build_tile_grid_and_weights(
+        prewarped.shape, patch_size, overlap, device
+    )
 
     gen = torch.Generator(device=device).manual_seed(int(seed))
     t_top = asc_steps[-1]
@@ -796,38 +828,16 @@ def virtual_compress_lagrangian_slab(
     raw_np = x0_final.cpu().numpy()
 
     if conserve_solid_mass:
-        n_total = prewarped.size
-        expected_phi = (
-            min(0.95, float(target_solid_fraction))
-            if target_solid_fraction is not None
-            else min(0.95, phi_0 / max(ratio, 1e-6))
+        out_vol = _decode_mass_conserving_phases(
+            raw_np=raw_np,
+            x0_clean_np=x0_clean.cpu().numpy(),
+            source_vol=vol,
+            prewarped_shape=prewarped.shape,
+            phi_0=phi_0,
+            ratio=ratio,
+            target_solid_fraction=target_solid_fraction,
+            num_phases=num_phases,
         )
-        n_solid_target = min(n_total, int(round(expected_phi * float(n_total))))
-        solid_field = raw_np[0, 0] + 0.05 * x0_clean[0, 0].cpu().numpy()
-        out_vol = np.zeros(prewarped.shape, dtype=np.uint8)
-        if 0 < n_solid_target < n_total:
-            flat_idx = np.argpartition(solid_field.ravel(), -n_solid_target)[-n_solid_target:]
-            solid_mask = np.zeros(n_total, dtype=bool)
-            solid_mask[flat_idx] = True
-            solid_mask_3d = solid_mask.reshape(prewarped.shape)
-            out_vol[solid_mask_3d] = 1
-            if num_phases == 3 and raw_np.shape[1] >= 2:
-                coat_phi_0 = float((vol == 2).mean())
-                expected_coat_phi = min(
-                    expected_phi,
-                    coat_phi_0 * (expected_phi / max(phi_0, 1e-8)) if phi_0 > 0.0 else 0.0,
-                )
-                n_coat_target = min(n_solid_target, int(round(expected_coat_phi * float(n_total))))
-                if n_coat_target > 0:
-                    coat_scores = (
-                        raw_np[0, 1][solid_mask_3d]
-                        + 0.05 * x0_clean[0, 1].cpu().numpy()[solid_mask_3d]
-                    )
-                    coat_sub = np.argpartition(coat_scores, -n_coat_target)[-n_coat_target:]
-                    solid_coords = np.flatnonzero(solid_mask)
-                    out_vol.ravel()[solid_coords[coat_sub]] = 2
-        elif n_solid_target >= n_total:
-            out_vol[...] = 1
     else:
         out_vol = decode_channels_to_phases(raw_np, enforce_solid_support=True, threshold=0.0)[0]
 

@@ -1132,3 +1132,976 @@ def build_stratified_patch_plan(
 
     # Sort Z ascending for sequential disk reads during extraction
     return [(z, selected_per_z[z]) for z in sorted(selected_per_z) if selected_per_z[z]]
+
+
+def _is_repeat_or_secondary(folder_or_path: str) -> bool:
+    low = folder_or_path.lower()
+    return ("rep" in low) or ("virgin_2" in low) or ("sample2" in low) or ("diad" in low and "rep" in low)
+
+
+def _clean_ref_indices(num_files: int) -> list[int]:
+    """Select clean upper-middle Z slice indices (`20%`, `32%`, `45%`)."""
+    if num_files <= 3:
+        return list(range(num_files))
+    raw = [int(0.20 * num_files), int(0.32 * num_files), int(0.45 * num_files)]
+    return sorted({min(max(0, i), num_files - 1) for i in raw})
+
+
+def _save_multiphase_preview(
+    out_path: Path,
+    state_name: str,
+    material: str,
+    raw_slice: np.ndarray,
+    seg_slice: np.ndarray,
+    delta_slice: np.ndarray,
+    roi_mask: np.ndarray,
+    delta_carbon: float,
+    delta_coating: float | None,
+) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+
+    phase_cmap = ListedColormap(["#0b0e14", "#38bdf8", "#facc15"])
+    h, w = raw_slice.shape
+    ch = min(h, max(96, h // 4))
+    cw = min(w, max(96, w // 4))
+    y0, x0 = (h - ch) // 2, (w - cw) // 2
+
+    raw_crop = raw_slice[y0 : y0 + ch, x0 : x0 + cw].astype(np.float32)
+    seg_crop = seg_slice[y0 : y0 + ch, x0 : x0 + cw]
+    vmin, vmax = np.percentile(raw_crop, [1.0, 99.5])
+
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.4))
+    axes[0].imshow(raw_crop, cmap="gray", vmin=vmin, vmax=max(vmax, vmin + 1.0))
+    axes[0].set_title(f"{state_name} ({material})\nRaw Center Crop ({ch}x{cw})")
+    axes[0].axis("off")
+
+    axes[1].imshow(seg_crop, cmap=phase_cmap, vmin=0, vmax=2, interpolation="nearest")
+    c_frac = float((seg_slice[roi_mask] == 1).mean())
+    a_frac = float((seg_slice[roi_mask] == 2).mean())
+    axes[1].set_title(f"Segmented (Black=Pore, Cyan=Carbon {c_frac:.3f}, Gold=Coating {a_frac:.3f})")
+    axes[1].axis("off")
+
+    roi_delta = delta_slice[roi_mask]
+    lo, hi = np.percentile(roi_delta, [0.5, 99.9])
+    clipped = roi_delta[(roi_delta >= lo) & (roi_delta <= hi)]
+    axes[2].hist(clipped, bins=120, color="slategray", log=True, alpha=0.85)
+    axes[2].axvline(delta_carbon, color="#0284c7", lw=1.8, label=f"delta_carbon={delta_carbon:.0f}")
+    if delta_coating is not None:
+        axes[2].axvline(delta_coating, color="#eab308", lw=1.8, label=f"delta_coating={delta_coating:.0f}")
+    axes[2].set_xlabel("Pore-referenced intensity delta")
+    axes[2].set_ylabel("Voxel count (log)")
+    axes[2].set_title("Phase Threshold Calibration")
+    axes[2].legend(loc="upper right", fontsize=8)
+    axes[2].grid(True, alpha=0.25)
+
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _save_z_plot(
+    out_path: Path,
+    state_name: str,
+    solid_fractions: list[float],
+    coating_fractions: list[float],
+    ring_scores: list[float],
+    slice_jumps: list[float],
+    valid_mask: np.ndarray,
+    intervals: list[tuple[int, int]],
+) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    z = np.arange(len(solid_fractions))
+    fig, axes = plt.subplots(2, 1, figsize=(11, 6), sharex=True)
+    axes[0].plot(z, solid_fractions, color="tab:blue", lw=1.3, label="Total solid fraction")
+    if any(c > 0.0 for c in coating_fractions):
+        axes[0].plot(z, coating_fractions, color="goldenrod", lw=1.2, label="Active coating fraction")
+    for idx, (s, e) in enumerate(intervals):
+        axes[0].axvspan(s, e - 1, color="tab:green", alpha=0.15, label="Accepted clean Z" if idx == 0 else None)
+    axes[0].set_ylabel("Volume fraction")
+    axes[0].set_title(f"{state_name} — Segmented Z Profile & Accepted Clean Intervals")
+    axes[0].legend(loc="upper right")
+    axes[0].grid(True, alpha=0.3)
+
+    ax2 = axes[1]
+    ax2.plot(z, ring_scores, color="tab:red", lw=1.2, label="Radial ring score")
+    ax2_r = ax2.twinx()
+    ax2_r.plot(z, slice_jumps, color="tab:orange", lw=1.0, alpha=0.75, label="|dI/dz| slice jump")
+    bad_idx = np.where(~valid_mask)[0]
+    if bad_idx.size:
+        ax2.scatter(
+            bad_idx,
+            np.asarray(ring_scores)[bad_idx],
+            color="black",
+            s=6,
+            zorder=4,
+            label="Excluded artifact/plunger slices",
+        )
+    ax2.set_xlabel("Slice index Z")
+    ax2.set_ylabel("Radial ring score")
+    ax2_r.set_ylabel("Mean |dI/dz|")
+    ax2.legend(loc="upper left")
+    ax2.grid(True, alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+
+
+def discover_scan_folders(
+    drive_root: Path,
+    max_depth: int = 3,
+    overrides: dict[str, tuple[float, str]] | None = None,
+) -> list[Path]:
+    """Recursively discover XCT scan folders up to `max_depth` levels under `drive_root`."""
+    candidates: list[Path] = []
+
+    def _walk(curr: Path, depth: int) -> None:
+        if depth > max_depth or not curr.is_dir():
+            return
+        for entry in sorted(curr.iterdir()):
+            if not entry.is_dir() or entry.name.startswith(".") or entry.name in ("qa", "rec_16bit_Paganin"):
+                continue
+            rel_key = str(entry.relative_to(drive_root)).replace("\\", "/")
+            has_tiffs = False
+            try:
+                resolve_tiff_directory(entry)
+                has_tiffs = True
+            except FileNotFoundError:
+                has_tiffs = False
+
+            if has_tiffs:
+                try:
+                    parse_load_with_unit(rel_key, overrides=overrides)
+                    candidates.append(entry)
+                    continue
+                except ValueError:
+                    pass
+            _walk(entry, depth + 1)
+
+    _walk(drive_root, 1)
+    return candidates
+
+
+def scan_tiff_stack_quality(
+    files: Sequence[Path],
+    resolved_state: str,
+    eff_delta_carbon: float,
+    delta_coating: float | None,
+    roi_mask: np.ndarray,
+    sigma: float,
+    strip_halo_px: int,
+) -> tuple[list[float], list[float], list[float], list[float], list[float]]:
+    """Run Pass 1 over TIFF slices to measure phase fractions, pore modes, ring scores, and slice jumps."""
+    import tifffile
+
+    solid_fractions: list[float] = []
+    coating_fractions: list[float] = []
+    pore_modes: list[float] = []
+    ring_scores: list[float] = []
+    slice_jumps: list[float] = []
+    prev_sub: np.ndarray | None = None
+
+    for idx, path in enumerate(files, start=1):
+        img = tifffile.imread(path)
+        _, stats = segment_slice_multiphase(
+            img,
+            delta_carbon=eff_delta_carbon,
+            delta_coating=delta_coating,
+            roi_mask=roi_mask,
+            sigma=sigma,
+            strip_halo_px=strip_halo_px,
+        )
+        solid_fractions.append(stats["solid_fraction"])
+        coating_fractions.append(stats["coating_fraction"])
+        pore_modes.append(stats["pore_mode"])
+        ring_scores.append(compute_radial_ring_score(img))
+
+        curr_sub = img[::4, ::4].astype(np.float32)
+        slice_jumps.append(0.0 if prev_sub is None else float(np.abs(curr_sub - prev_sub).mean()))
+        prev_sub = curr_sub
+
+        if idx % 250 == 0 or idx == len(files):
+            print(f"  [{resolved_state}] Scanned {idx}/{len(files)} slices", flush=True)
+
+    if len(slice_jumps) > 1:
+        slice_jumps[0] = slice_jumps[1]
+    return solid_fractions, coating_fractions, pore_modes, ring_scores, slice_jumps
+
+
+def _encode_tiff_slice_for_patch(
+    raw_slc: np.ndarray,
+    eff_delta_carbon: float,
+    delta_coating: float | None,
+    roi_mask: np.ndarray,
+    sigma: float,
+    strip_halo_px: int,
+) -> np.ndarray:
+    if delta_coating is not None and strip_halo_px > 0:
+        return encode_slice_multiphase_for_3d_halo(
+            raw_slc,
+            delta_carbon=eff_delta_carbon,
+            delta_coating=delta_coating,
+            roi_mask=roi_mask,
+            sigma=sigma,
+        )
+    seg_slc, _ = segment_slice_multiphase(
+        raw_slc,
+        delta_carbon=eff_delta_carbon,
+        delta_coating=delta_coating,
+        roi_mask=roi_mask,
+        sigma=sigma,
+        strip_halo_px=0,
+    )
+    return seg_slc
+
+
+def extract_split_patches_streaming(
+    *,
+    files: Sequence[Path],
+    resolved_state: str,
+    split_name: str,
+    z_intervals: Sequence[tuple[int, int]],
+    xy_positions: Sequence[tuple[int, int]],
+    raw_window: int,
+    raw_stride_z: int,
+    quota: int,
+    eff_delta_carbon: float,
+    delta_coating: float | None,
+    roi_mask: np.ndarray,
+    sigma: float,
+    strip_halo_px: int,
+    spatial_bin: int,
+    min_white: float,
+    max_white: float,
+    patch_dir: Path,
+    rng: np.random.Generator,
+) -> tuple[int, float, float]:
+    """Stream, 3D-clean, bin, and save `patches.npy` for one split (`train` or `val`) using shared `rng`."""
+    import tifffile
+
+    plan = build_stratified_patch_plan(
+        z_intervals=z_intervals,
+        xy_positions=xy_positions,
+        patch_size=raw_window,
+        stride_z=raw_stride_z,
+        max_patches=quota,
+        rng=rng,
+    )
+
+    slice_cache: dict[int, np.ndarray] = {}
+    accepted: list[np.ndarray] = []
+
+    for z_start, xy_list in plan:
+        if len(accepted) >= quota:
+            break
+        for k in [kz for kz in slice_cache if kz < z_start]:
+            del slice_cache[k]
+        for z_idx in range(z_start, z_start + raw_window):
+            if z_idx not in slice_cache:
+                slice_cache[z_idx] = _encode_tiff_slice_for_patch(
+                    tifffile.imread(files[z_idx]),
+                    eff_delta_carbon=eff_delta_carbon,
+                    delta_coating=delta_coating,
+                    roi_mask=roi_mask,
+                    sigma=sigma,
+                    strip_halo_px=strip_halo_px,
+                )
+
+        slab = np.stack([slice_cache[z_idx] for z_idx in range(z_start, z_start + raw_window)], axis=0)
+        for y, x in xy_list:
+            if len(accepted) >= quota:
+                break
+            raw_patch = np.ascontiguousarray(slab[:, y : y + raw_window, x : x + raw_window], dtype=np.uint8)
+            if delta_coating is not None and strip_halo_px > 0:
+                raw_patch = strip_partial_volume_carbon_halo_from_encoded(raw_patch, halo_px=strip_halo_px)
+            patch = downsample_volume_rev(raw_patch, factor=spatial_bin)
+            wf = float((patch >= 1).mean())
+            if min_white <= wf <= max_white:
+                accepted.append(patch)
+
+    if not accepted:
+        raise RuntimeError(f"[{resolved_state}] 0 {split_name} patches passed filter [{min_white}, {max_white}]")
+
+    stacked = np.stack(accepted, axis=0)
+    split_out = patch_dir / split_name
+    split_out.mkdir(parents=True, exist_ok=True)
+    np.save(split_out / "patches.npy", stacked)
+    sf_mean = float((stacked >= 1).mean())
+    coat_mean = float((stacked == 2).mean())
+    print(
+        f"  [{resolved_state}] {split_name}: {stacked.shape[0]} patches "
+        f"(solid={sf_mean:.4f}, coating={coat_mean:.4f})",
+        flush=True,
+    )
+    return int(stacked.shape[0]), sf_mean, coat_mean
+
+
+def extract_tall_val_columns(
+    *,
+    files: Sequence[Path],
+    resolved_state: str,
+    val_intervals: Sequence[tuple[int, int]],
+    val_xy: Sequence[tuple[int, int]],
+    patch_size: int,
+    raw_window: int,
+    spatial_bin: int,
+    val_quota: int,
+    eff_delta_carbon: float,
+    delta_coating: float | None,
+    roi_mask: np.ndarray,
+    sigma: float,
+    strip_halo_px: int,
+    min_white: float,
+    max_white: float,
+    patch_dir: Path,
+    rng: np.random.Generator,
+) -> int:
+    """Extract full-clean-height validation columns (`val/tall_patches.npy`) using shared `rng`."""
+    import tifffile
+
+    if not val_intervals or not val_xy:
+        return patch_size
+
+    longest_val_iv = max(val_intervals, key=lambda iv: iv[1] - iv[0])
+    val_span_raw = int(longest_val_iv[1] - longest_val_iv[0])
+    cand_tall_d = min(val_span_raw // spatial_bin, 3 * patch_size)
+    if cand_tall_d <= patch_size:
+        return patch_size
+
+    tall_raw_d = cand_tall_d * spatial_bin
+    z0_tall = int(longest_val_iv[0]) + (val_span_raw - tall_raw_d) // 2
+    val_xy_pool = list(val_xy)
+    rng.shuffle(val_xy_pool)
+    cand_xy = val_xy_pool[: min(len(val_xy_pool), max(val_quota, 4), 12)]
+    tall_raw_cols = np.empty((len(cand_xy), tall_raw_d, raw_window, raw_window), dtype=np.uint8)
+
+    for z_rel, z_idx in enumerate(range(z0_tall, z0_tall + tall_raw_d)):
+        enc_slc = _encode_tiff_slice_for_patch(
+            tifffile.imread(files[z_idx]),
+            eff_delta_carbon=eff_delta_carbon,
+            delta_coating=delta_coating,
+            roi_mask=roi_mask,
+            sigma=sigma,
+            strip_halo_px=strip_halo_px,
+        )
+        for c_idx, (y, x) in enumerate(cand_xy):
+            tall_raw_cols[c_idx, z_rel] = enc_slc[y : y + raw_window, x : x + raw_window]
+
+    tall_accepted: list[np.ndarray] = []
+    for c_idx in range(len(cand_xy)):
+        if len(tall_accepted) >= min(val_quota, 8):
+            break
+        raw_col = tall_raw_cols[c_idx]
+        if delta_coating is not None and strip_halo_px > 0:
+            raw_col = strip_partial_volume_carbon_halo_from_encoded(raw_col, halo_px=strip_halo_px)
+        tall_col = downsample_volume_rev(raw_col, factor=spatial_bin)
+        wf_t = float((tall_col >= 1).mean())
+        if min_white <= wf_t <= max_white:
+            tall_accepted.append(tall_col)
+
+    if not tall_accepted:
+        return patch_size
+
+    tall_stacked = np.stack(tall_accepted, axis=0)
+    np.save(patch_dir / "val" / "tall_patches.npy", tall_stacked)
+    print(
+        f"  [{resolved_state}] val tall_patches: {tall_stacked.shape[0]} columns "
+        f"of shape {tuple(tall_stacked.shape[1:])} (mirror-free baseline source)",
+        flush=True,
+    )
+    return int(tall_stacked.shape[1])
+
+
+def _resolve_spatial_train_val_splits(
+    *,
+    resolved_state: str,
+    split_mode: str,
+    usable_z: list[tuple[int, int]],
+    xy_positions: list[tuple[int, int]],
+    raw_window: int,
+    val_fraction: float,
+) -> tuple[dict[str, list[tuple[int, int]]], dict[str, list[tuple[int, int]]], str]:
+    max_single_z_span = max(e - s for s, e in usable_z)
+    if split_mode == "xy":
+        split_xy = split_xy_positions_with_buffer(xy_positions, patch_size=raw_window, val_fraction=val_fraction)
+        return {"train": list(usable_z), "val": list(usable_z)}, split_xy, "xy"
+    if split_mode == "z":
+        split_iv = split_z_intervals_with_buffer(
+            usable_z, patch_size=raw_window, val_fraction=val_fraction, buffer_slices=raw_window
+        )
+        return split_iv, {"train": list(xy_positions), "val": list(xy_positions)}, "z"
+    if max_single_z_span < 3 * raw_window and len(usable_z) < 2:
+        try:
+            split_xy = split_xy_positions_with_buffer(xy_positions, patch_size=raw_window, val_fraction=val_fraction)
+            print(
+                f"  [{resolved_state}] Clean Z span ({max_single_z_span} slices < {3 * raw_window}) is thin; "
+                "switching to buffered XY-sector train/val split across full Z thickness.",
+                flush=True,
+            )
+            return {"train": list(usable_z), "val": list(usable_z)}, split_xy, "xy"
+        except RuntimeError:
+            pass
+    split_iv = split_z_intervals_with_buffer(
+        usable_z, patch_size=raw_window, val_fraction=val_fraction, buffer_slices=raw_window
+    )
+    return split_iv, {"train": list(xy_positions), "val": list(xy_positions)}, "z"
+
+
+def stream_bundle_single_scan(
+    scan_dir: Path,
+    output_dir: Path,
+    state_name: str | None = None,
+    version: str = "carbon_calibrated_v1",
+    material: str = "auto",
+    num_phases: int = 2,
+    auto_multiphase: bool = False,
+    auto_calibrate_carbon: bool = False,
+    delta_threshold: float = 5500.0,
+    delta_coating_threshold: float = 0.0,
+    precalibrated_thresholds: tuple[float, float | None] | None = None,
+    load_overrides: dict[str, tuple[float, str]] | None = None,
+    sigma: float = 32.0,
+    roi_radius_fraction: float = 0.70,
+    patch_size: int = 96,
+    spatial_bin: int = 1,
+    stride_xy: int = 96,
+    stride_z: int = 32,
+    max_patches: int = 1200,
+    min_white: float = 0.005,
+    max_white: float = 0.90,
+    val_fraction: float = 0.2,
+    min_interval_length: int = 96,
+    max_ring_score: float = 0.15,
+    seam_margin: int = 12,
+    calibration: CalibrationMetadata | None = None,
+    strip_halo_px: int = 1,
+    split_mode: str = "auto",
+    preview_only: bool = False,
+    resume: bool = False,
+    seed: int = 42,
+) -> dict[str, object]:
+    """Segment one raw XCT TIFF folder in streaming fashion into train/val 3D patch arrays."""
+    import tifffile
+
+    if split_mode not in ("auto", "z", "xy"):
+        raise ValueError(f"split_mode must be 'auto', 'z', or 'xy', got {split_mode!r}")
+    calib = calibration or CalibrationMetadata(spatial_bin=spatial_bin)
+    resolved_material = infer_material_name(scan_dir) if material == "auto" else material
+    resolved_state = state_name or make_collision_safe_state_name(
+        scan_dir, material=resolved_material, beamline=calib.beamline
+    )
+    load_val, load_unit = parse_load_with_unit(str(scan_dir), overrides=load_overrides)
+    stress_kpa = calib.resolve_stress_kpa(load_val, unit=load_unit)
+    load_mv = (
+        load_val
+        if load_unit == "mv_per_v"
+        else ((stress_kpa / calib.kpa_per_mvv) if (stress_kpa is not None and calib.kpa_per_mvv) else load_val)
+    )
+
+    use_three_phase = (num_phases == 3) or (auto_multiphase and resolved_material != "virgin_carbon")
+    eff_num_phases = 3 if (use_three_phase and resolved_material != "virgin_carbon") else 2
+
+    patch_dir = output_dir / f"{resolved_state}_binary_patches{patch_size}_{version}"
+    qa_dir = patch_dir / "qa"
+    report_path = qa_dir / "segmentation_report.json"
+
+    if (
+        resume
+        and not preview_only
+        and (patch_dir / "train" / "patches.npy").is_file()
+        and (patch_dir / "val" / "patches.npy").is_file()
+        and report_path.is_file()
+    ):
+        print(f"[{resolved_state}] Resuming: reusing existing patches in {patch_dir.name}", flush=True)
+        return dict(json.loads(report_path.read_text()))
+
+    tiff_dir = resolve_tiff_directory(scan_dir)
+    files = sorted(list(tiff_dir.glob("*.tif")) + list(tiff_dir.glob("*.tiff")))
+    raw_window = patch_size * max(1, spatial_bin)
+    min_required_slices = raw_window if split_mode in ("auto", "xy") else 2 * raw_window
+    if not preview_only and len(files) < min_required_slices:
+        raise RuntimeError(f"[{resolved_state}] Need >= {min_required_slices} slices in {tiff_dir}, found {len(files)}")
+
+    with tifffile.TiffFile(files[0]) as first_tif:
+        shape_hw = tuple(first_tif.pages[0].shape)
+        dtype = first_tif.pages[0].dtype
+
+    roi_mask = make_circular_mask(shape_hw, radius_fraction=roi_radius_fraction)
+    if precalibrated_thresholds is not None:
+        eff_delta_carbon, delta_coating = precalibrated_thresholds
+    else:
+        ref_slices = [tifffile.imread(files[i]) for i in _clean_ref_indices(len(files))]
+        if eff_num_phases == 3:
+            eff_delta_carbon, auto_coat = calibrate_multiphase_thresholds(
+                ref_slices,
+                roi_mask=roi_mask,
+                sigma=sigma,
+                fixed_delta_carbon=None if auto_calibrate_carbon else delta_threshold,
+            )
+            delta_coating = float(delta_coating_threshold) if delta_coating_threshold > eff_delta_carbon else auto_coat
+        else:
+            eff_delta_carbon = (
+                calibrate_delta_threshold(ref_slices, roi_mask=roi_mask, sigma=sigma)
+                if auto_calibrate_carbon
+                else float(delta_threshold)
+            )
+            delta_coating = None
+
+    qa_dir.mkdir(parents=True, exist_ok=True)
+    mid_idx = int(0.35 * len(files)) if len(files) >= 16 else (len(files) // 2)
+    mid_raw = tifffile.imread(files[mid_idx])
+    mid_delta, _, _ = compute_pore_referenced_delta(mid_raw, roi_mask=roi_mask, sigma=sigma)
+    mid_seg, mid_stats = segment_slice_multiphase(
+        mid_raw,
+        delta_carbon=eff_delta_carbon,
+        delta_coating=delta_coating,
+        roi_mask=roi_mask,
+        sigma=sigma,
+        strip_halo_px=strip_halo_px,
+    )
+    _save_multiphase_preview(
+        out_path=qa_dir / "multiphase_overlay_diagnostic.png",
+        state_name=resolved_state,
+        material=resolved_material,
+        raw_slice=mid_raw,
+        seg_slice=mid_seg,
+        delta_slice=mid_delta,
+        roi_mask=roi_mask,
+        delta_carbon=eff_delta_carbon,
+        delta_coating=delta_coating,
+    )
+
+    if preview_only:
+        preview_info: dict[str, object] = {
+            "state": resolved_state,
+            "material": resolved_material,
+            "beamline": calib.beamline,
+            "load_mv_per_v": load_mv,
+            "load_raw_value": load_val,
+            "load_unit": load_unit,
+            "stress_kpa": stress_kpa,
+            "effective_voxel_size_um": calib.effective_voxel_size_um,
+            "num_phases": eff_num_phases,
+            "delta_carbon": eff_delta_carbon,
+            "delta_coating": delta_coating,
+            "strip_halo_px": int(strip_halo_px),
+            "mid_slice_stats": mid_stats,
+            "preview_figure": str(qa_dir / "multiphase_overlay_diagnostic.png"),
+        }
+        (qa_dir / "preview_summary.json").write_text(json.dumps(preview_info, indent=2))
+        print(f"[{resolved_state}] Saved preview -> {qa_dir / 'multiphase_overlay_diagnostic.png'}", flush=True)
+        return preview_info
+
+    raw_stride_xy = stride_xy * max(1, spatial_bin)
+    raw_stride_z = stride_z * max(1, spatial_bin)
+    xy_positions = enumerate_cylinder_xy_positions(
+        shape_hw=shape_hw,
+        patch_size=raw_window,
+        stride_xy=raw_stride_xy,
+        radius_fraction=roi_radius_fraction,
+    )
+    if not xy_positions:
+        raise RuntimeError(f"[{resolved_state}] No valid {raw_window}^2 XY positions inside ROI")
+
+    print(
+        f"[{resolved_state}] Pass 1/2: scanning {len(files)} slices "
+        f"(material={resolved_material}, phases={eff_num_phases}, load={load_val:.4f} {load_unit})...",
+        flush=True,
+    )
+    solid_fractions, coating_fractions, pore_modes, ring_scores, slice_jumps = scan_tiff_stack_quality(
+        files=files,
+        resolved_state=resolved_state,
+        eff_delta_carbon=eff_delta_carbon,
+        delta_coating=delta_coating,
+        roi_mask=roi_mask,
+        sigma=sigma,
+        strip_halo_px=strip_halo_px,
+    )
+
+    eff_min_interval = max(min_interval_length, raw_window)
+    valid_mask, valid_intervals = detect_valid_z_intervals(
+        ring_scores=ring_scores,
+        pore_modes=pore_modes,
+        slice_jumps=slice_jumps,
+        min_interval_length=eff_min_interval,
+        max_ring_score=max_ring_score,
+        seam_margin=seam_margin,
+    )
+    usable_z = [(s, e) for s, e in valid_intervals if (e - s) >= raw_window]
+    if not usable_z:
+        raise RuntimeError(f"[{resolved_state}] No clean Z intervals of length >= {raw_window} available")
+
+    split_intervals, split_xy, effective_split_mode = _resolve_spatial_train_val_splits(
+        resolved_state=resolved_state,
+        split_mode=split_mode,
+        usable_z=usable_z,
+        xy_positions=xy_positions,
+        raw_window=raw_window,
+        val_fraction=val_fraction,
+    )
+
+    _save_z_plot(
+        out_path=qa_dir / "z_quality_diagnostic.png",
+        state_name=resolved_state,
+        solid_fractions=solid_fractions,
+        coating_fractions=coating_fractions,
+        ring_scores=ring_scores,
+        slice_jumps=slice_jumps,
+        valid_mask=valid_mask,
+        intervals=valid_intervals,
+    )
+
+    # Single sequential RNG stream across train -> val -> tall_patches
+    rng = np.random.default_rng(seed)
+    val_quota = max(1, int(round(max_patches * val_fraction)))
+    quotas = {"train": max_patches - val_quota, "val": val_quota}
+    split_counts: dict[str, int] = {}
+    split_sf_means: dict[str, float] = {}
+    split_coat_means: dict[str, float] = {}
+
+    print(f"[{resolved_state}] Pass 2/2: streaming clean 3D patches -> {patch_dir.name}", flush=True)
+    for split_name in ("train", "val"):
+        cnt, sf_mu, cf_mu = extract_split_patches_streaming(
+            files=files,
+            resolved_state=resolved_state,
+            split_name=split_name,
+            z_intervals=split_intervals[split_name],
+            xy_positions=split_xy[split_name],
+            raw_window=raw_window,
+            raw_stride_z=raw_stride_z,
+            quota=quotas[split_name],
+            eff_delta_carbon=eff_delta_carbon,
+            delta_coating=delta_coating,
+            roi_mask=roi_mask,
+            sigma=sigma,
+            strip_halo_px=strip_halo_px,
+            spatial_bin=spatial_bin,
+            min_white=min_white,
+            max_white=max_white,
+            patch_dir=patch_dir,
+            rng=rng,
+        )
+        split_counts[split_name] = cnt
+        split_sf_means[split_name] = sf_mu
+        split_coat_means[split_name] = cf_mu
+
+    val_tall_depth = extract_tall_val_columns(
+        files=files,
+        resolved_state=resolved_state,
+        val_intervals=split_intervals["val"],
+        val_xy=split_xy["val"],
+        patch_size=patch_size,
+        raw_window=raw_window,
+        spatial_bin=spatial_bin,
+        val_quota=val_quota,
+        eff_delta_carbon=eff_delta_carbon,
+        delta_coating=delta_coating,
+        roi_mask=roi_mask,
+        sigma=sigma,
+        strip_halo_px=strip_halo_px,
+        min_white=min_white,
+        max_white=max_white,
+        patch_dir=patch_dir,
+        rng=rng,
+    )
+
+    sf_arr = np.asarray(solid_fractions, dtype=np.float64)
+    cf_arr = np.asarray(coating_fractions, dtype=np.float64)
+    clean_sf = sf_arr[valid_mask] if valid_mask.any() else sf_arr
+    clean_cf = cf_arr[valid_mask] if valid_mask.any() else cf_arr
+    clean_slices = int(valid_mask.sum())
+
+    summary: dict[str, object] = {
+        "state": resolved_state,
+        "material": resolved_material,
+        "beamline": calib.beamline,
+        "source_folder": str(scan_dir),
+        "patch_dir_name": patch_dir.name,
+        "load_mv_per_v": load_mv,
+        "load_raw_value": load_val,
+        "load_unit": load_unit,
+        "stress_kpa": stress_kpa,
+        "strain_z": calib.estimate_strain_z(clean_slices),
+        "voxel_size_um": calib.voxel_size_um,
+        "spatial_bin": spatial_bin,
+        "effective_voxel_size_um": calib.effective_voxel_size_um,
+        "num_phases": eff_num_phases,
+        "delta_carbon": eff_delta_carbon,
+        "delta_coating": delta_coating,
+        "strip_halo_px": int(strip_halo_px),
+        "split_mode_used": effective_split_mode,
+        "val_tall_depth": int(val_tall_depth),
+        "is_repeat_or_secondary": _is_repeat_or_secondary(resolved_state),
+        "version": version,
+        "patch_size": patch_size,
+        "input_dtype": str(dtype),
+        "slice_shape_hw": list(shape_hw),
+        "slices_total": len(files),
+        "slices_valid_clean": clean_slices,
+        "valid_z_intervals": [[int(s), int(e)] for s, e in valid_intervals],
+        "split_z_intervals": {k: [[int(s), int(e)] for s, e in v] for k, v in split_intervals.items()},
+        "clean_solid_fraction_mean": float(clean_sf.mean()),
+        "clean_coating_fraction_mean": float(clean_cf.mean()),
+        "train_patches": split_counts["train"],
+        "val_patches": split_counts["val"],
+        "train_solid_fraction_mean": split_sf_means["train"],
+        "val_solid_fraction_mean": split_sf_means["val"],
+        "train_coating_fraction_mean": split_coat_means["train"],
+        "val_coating_fraction_mean": split_coat_means["val"],
+    }
+    report_path.write_text(json.dumps(summary, indent=2))
+    (qa_dir / "valid_slices.json").write_text(
+        json.dumps(
+            {
+                "dataset": resolved_state,
+                "material": resolved_material,
+                "load_mv_per_v": load_mv,
+                "stress_kpa": stress_kpa,
+                "total_slices": len(files),
+                "valid_slice_count": clean_slices,
+                "valid_z_intervals": [[int(s), int(e)] for s, e in valid_intervals],
+            },
+            indent=2,
+        )
+    )
+    return summary
+
+
+def _calibrate_group_thresholds(
+    ref_scan_dir: Path,
+    eff_num_phases: int,
+    auto_calibrate_carbon: bool,
+    delta_threshold: float,
+    delta_coating_threshold: float,
+    roi_radius_fraction: float,
+    sigma: float,
+) -> tuple[float, float | None]:
+    """Calibrate one shared `(delta_carbon, delta_coating)` pair on a group's lowest-load scan."""
+    import tifffile
+
+    tiff_dir = resolve_tiff_directory(ref_scan_dir)
+    files = sorted(list(tiff_dir.glob("*.tif")) + list(tiff_dir.glob("*.tiff")))
+    with tifffile.TiffFile(files[0]) as first_tif:
+        shape_hw = tuple(first_tif.pages[0].shape)
+    roi_mask = make_circular_mask(shape_hw, radius_fraction=roi_radius_fraction)
+    ref_slices = [tifffile.imread(files[i]) for i in _clean_ref_indices(len(files))]
+
+    if eff_num_phases == 3:
+        d_carb, auto_coat = calibrate_multiphase_thresholds(
+            ref_slices,
+            roi_mask=roi_mask,
+            sigma=sigma,
+            fixed_delta_carbon=None if auto_calibrate_carbon else delta_threshold,
+        )
+        d_coat = float(delta_coating_threshold) if delta_coating_threshold > d_carb else auto_coat
+        return float(d_carb), float(d_coat)
+
+    d_carb = (
+        calibrate_delta_threshold(ref_slices, roi_mask=roi_mask, sigma=sigma)
+        if auto_calibrate_carbon
+        else float(delta_threshold)
+    )
+    return float(d_carb), None
+
+
+def build_dataset_bundle(
+    drive_root: Path,
+    output_dir: Path,
+    datasets: list[str] | None = None,
+    version: str = "carbon_calibrated_v1",
+    material: str = "auto",
+    num_phases: int = 2,
+    auto_multiphase: bool = False,
+    auto_calibrate_carbon: bool = False,
+    delta_threshold: float = 5500.0,
+    delta_coating_threshold: float = 0.0,
+    loads_csv: Path | None = None,
+    sigma: float = 32.0,
+    roi_radius_fraction: float = 0.70,
+    patch_size: int = 96,
+    spatial_bin: int = 1,
+    stride_xy: int = 96,
+    stride_z: int = 32,
+    max_patches: int = 1200,
+    min_interval_length: int = 96,
+    seam_margin: int = 12,
+    voxel_size_um: float = 1.0,
+    kpa_per_mvv: float | None = None,
+    punch_diameter_mm: float | None = None,
+    beamline: str = "primary",
+    strip_halo_px: int = 1,
+    split_mode: str = "auto",
+    preview_only: bool = False,
+    append: bool = False,
+    resume: bool = False,
+    make_zip: bool = True,
+) -> Path:
+    """Discover, calibrate, segment, and bundle an XCT compression series into `bundle_manifest.json`."""
+    import zipfile
+
+    overrides = load_overrides_table(loads_csv) if loads_csv is not None else None
+    scan_dirs = (
+        [drive_root / d for d in datasets]
+        if datasets
+        else discover_scan_folders(drive_root, overrides=overrides)
+    )
+    if not scan_dirs:
+        raise FileNotFoundError(f"No XCT scan folders discovered under {drive_root}")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    existing_scans_by_state: dict[str, dict[str, object]] = {}
+    manifest_path = output_dir / "bundle_manifest.json"
+    if append and not preview_only and manifest_path.is_file():
+        prev_manifest = json.loads(manifest_path.read_text())
+        for prev_sc in prev_manifest.get("scans", []):
+            existing_scans_by_state[str(prev_sc["state"])] = dict(prev_sc)
+
+    seen_names: set[str] = set()
+    planned: list[tuple[Path, str, str, float, str]] = []
+    for s_dir in scan_dirs:
+        try:
+            rel_key = str(s_dir.relative_to(drive_root)).replace("\\", "/")
+        except ValueError:
+            rel_key = str(s_dir)
+        res_mat = infer_material_name(rel_key) if material == "auto" else material
+        st_name = make_collision_safe_state_name(
+            s_dir, material=res_mat, beamline=beamline, existing_names=seen_names
+        )
+        seen_names.add(st_name)
+        lv, lu = parse_load_with_unit(rel_key, overrides=overrides)
+        planned.append((s_dir, st_name, res_mat, float(lv), lu))
+
+    planned.sort(key=lambda item: (item[2], item[3]))
+
+    group_thresholds: dict[tuple[str, str], tuple[float, float | None]] = {}
+    for s_dir, _, res_mat, _, _ in planned:
+        grp_key = (res_mat, beamline)
+        if grp_key in group_thresholds:
+            continue
+        use_3p = (num_phases == 3) or (auto_multiphase and res_mat != "virgin_carbon")
+        eff_nph = 3 if (use_3p and res_mat != "virgin_carbon") else 2
+        group_thresholds[grp_key] = _calibrate_group_thresholds(
+            ref_scan_dir=s_dir,
+            eff_num_phases=eff_nph,
+            auto_calibrate_carbon=auto_calibrate_carbon,
+            delta_threshold=delta_threshold,
+            delta_coating_threshold=delta_coating_threshold,
+            roi_radius_fraction=roi_radius_fraction,
+            sigma=sigma,
+        )
+
+    ref_thickness_by_group: dict[tuple[str, str], int] = {}
+    new_summaries: list[dict[str, object]] = []
+
+    for s_dir, st_name, res_mat, _, _ in planned:
+        grp_key = (res_mat, beamline)
+        calib = CalibrationMetadata(
+            voxel_size_um=voxel_size_um,
+            spatial_bin=spatial_bin,
+            kpa_per_mvv=kpa_per_mvv,
+            punch_diameter_mm=punch_diameter_mm,
+            reference_thickness_slices=ref_thickness_by_group.get(grp_key),
+            beamline=beamline,
+        )
+        summary = stream_bundle_single_scan(
+            scan_dir=s_dir,
+            output_dir=output_dir,
+            state_name=st_name,
+            version=version,
+            material=res_mat,
+            num_phases=num_phases,
+            auto_multiphase=auto_multiphase,
+            auto_calibrate_carbon=auto_calibrate_carbon,
+            delta_threshold=delta_threshold,
+            delta_coating_threshold=delta_coating_threshold,
+            precalibrated_thresholds=group_thresholds[grp_key],
+            load_overrides=overrides,
+            sigma=sigma,
+            roi_radius_fraction=roi_radius_fraction,
+            patch_size=patch_size,
+            spatial_bin=spatial_bin,
+            stride_xy=stride_xy,
+            stride_z=stride_z,
+            max_patches=max_patches,
+            min_interval_length=min_interval_length,
+            seam_margin=seam_margin,
+            calibration=calib,
+            strip_halo_px=strip_halo_px,
+            split_mode=split_mode,
+            preview_only=preview_only,
+            resume=resume,
+        )
+        if not preview_only and grp_key not in ref_thickness_by_group:
+            raw_clean = summary["slices_valid_clean"]
+            ref_thickness_by_group[grp_key] = int(raw_clean) if isinstance(raw_clean, (int, float, str)) else 0
+            summary["strain_z"] = 0.0
+            qa_rep = output_dir / str(summary["patch_dir_name"]) / "qa" / "segmentation_report.json"
+            if qa_rep.is_file():
+                qa_rep.write_text(json.dumps(summary, indent=2))
+        new_summaries.append(summary)
+
+    if preview_only:
+        preview_manifest = output_dir / "preview_manifest.json"
+        preview_manifest.write_text(json.dumps({"previews": new_summaries}, indent=2))
+        return preview_manifest
+
+    for summary in new_summaries:
+        existing_scans_by_state[str(summary["state"])] = summary
+    scan_summaries = list(existing_scans_by_state.values())
+
+    primary_states: dict[str, float] = {}
+    repeat_states: dict[str, float] = {}
+    by_material: dict[str, dict[str, float]] = {}
+    for summary in scan_summaries:
+        st_k = str(summary["state"])
+        mat_k = str(summary["material"])
+        raw_mv = summary["load_mv_per_v"]
+        mv = float(raw_mv) if isinstance(raw_mv, (int, float, str)) else 0.0
+        if bool(summary["is_repeat_or_secondary"]):
+            repeat_states[st_k] = mv
+        else:
+            primary_states[st_k] = mv
+            by_material.setdefault(mat_k, {})[st_k] = mv
+
+    (output_dir / "primary_states.json").write_text(
+        json.dumps(dict(sorted(primary_states.items(), key=lambda kv: kv[1])), indent=2)
+    )
+
+    manifest = {
+        "version": version,
+        "patch_size": patch_size,
+        "spatial_bin": spatial_bin,
+        "voxel_size_um": voxel_size_um,
+        "effective_voxel_size_um": float(voxel_size_um * max(1, spatial_bin)),
+        "kpa_per_mvv": kpa_per_mvv,
+        "punch_diameter_mm": punch_diameter_mm,
+        "beamline": beamline,
+        "delta_threshold": delta_threshold,
+        "strip_halo_px": int(strip_halo_px),
+        "split_mode": split_mode,
+        "primary_states": dict(sorted(primary_states.items(), key=lambda kv: kv[1])),
+        "states_by_material": {
+            m: dict(sorted(d.items(), key=lambda kv: kv[1])) for m, d in sorted(by_material.items())
+        },
+        "repeat_and_secondary_states": dict(sorted(repeat_states.items(), key=lambda kv: kv[1])),
+        "scans": scan_summaries,
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2))
+
+    if make_zip:
+        zip_path = output_dir.parent / f"{output_dir.name}.zip"
+        print(f"Compressing bundle -> {zip_path} ...", flush=True)
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for file_path in sorted(output_dir.rglob("*")):
+                if file_path.is_file():
+                    zf.write(file_path, arcname=file_path.relative_to(output_dir))
+        size_mb = zip_path.stat().st_size / (1024**2)
+        print(f"Bundle ready: {zip_path} ({size_mb:.1f} MiB)", flush=True)
+        return zip_path
+
+    return manifest_path

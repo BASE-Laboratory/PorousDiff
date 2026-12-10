@@ -55,6 +55,16 @@ if [ "${RUN_REV_STUDY:-0}" = "1" ]; then
     fi
 fi
 
+STATE_SOURCE_SAMPLE_ARGS=()
+STATE_SOURCE_EVAL_ARGS=()
+if [ -n "${MANIFEST_JSON:-}" ]; then
+    STATE_SOURCE_SAMPLE_ARGS+=(--manifest-json "$MANIFEST_JSON")
+    STATE_SOURCE_EVAL_ARGS+=(--manifest-json "$MANIFEST_JSON")
+else
+    STATE_SOURCE_SAMPLE_ARGS+=(--eval-states "${EVAL_STATES_ARR[@]}")
+    STATE_SOURCE_EVAL_ARGS+=(--states "${EVAL_STATES_ARR[@]}")
+fi
+
 python -u scripts/evaluation/sample_carbon_conditional_96.py \
     --experiment "$EXPERIMENT" \
     --sampler "${SAMPLER:-ddim}" \
@@ -62,7 +72,7 @@ python -u scripts/evaluation/sample_carbon_conditional_96.py \
     --guidance-scale "${GUIDANCE_SCALE:-1.5}" \
     --num-samples "${NUM_SAMPLES:-20}" \
     --batch-size "${BATCH_SIZE:-4}" \
-    --eval-states "${EVAL_STATES_ARR[@]}" \
+    "${STATE_SOURCE_SAMPLE_ARGS[@]}" \
     --sweep-loads "$SWEEP_LOADS" \
     --export-openimpala \
     "${REV_ARGS[@]}"
@@ -72,12 +82,12 @@ if [ "${#HELDOUT_ARR[@]}" -gt 0 ]; then
     HELDOUT_ARGS+=(--heldout-states "${HELDOUT_ARR[@]}")
 fi
 
-python -u scripts/evaluation/evaluate_carbon_physics.py \
-    --experiment "$EXPERIMENT" \
+python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
+    --experiments "$EXPERIMENT" \
     --version "$VERSION" \
     --patch-size "${PATCH_SIZE:-96}" \
     --export-real-openimpala \
-    --states "${EVAL_STATES_ARR[@]}" \
+    "${STATE_SOURCE_EVAL_ARGS[@]}" \
     "${HELDOUT_ARGS[@]}"
 
 echo "Finished: $(date -u)"
