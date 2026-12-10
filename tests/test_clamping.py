@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from porousdiff.metrics import evaluate_multiphase_physics
-from porousdiff_workflows.optimization import (
+from porousdiff_workflows.clamping import (
     compute_transport_and_fom_record,
     find_optimal_clamping_pressure,
     load_openimpala_lookup,
@@ -100,7 +100,7 @@ def test_optimal_clamping_pressure_and_full_cli_pipeline(tmp_path: Path) -> None
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "training" / "train_carbon_conditional_96.py"),
+            str(REPO_ROOT / "scripts" / "train.py"),
             "--experiment",
             exp,
             "--data-root",
@@ -140,7 +140,7 @@ def test_optimal_clamping_pressure_and_full_cli_pipeline(tmp_path: Path) -> None
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "sample_carbon_conditional_96.py"),
+            str(REPO_ROOT / "scripts" / "sample.py"),
             "--experiment",
             exp,
             "--output-root",
@@ -167,7 +167,7 @@ def test_optimal_clamping_pressure_and_full_cli_pipeline(tmp_path: Path) -> None
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "virtual_compress_scan.py"),
+            str(REPO_ROOT / "scripts" / "compress_scan.py"),
             "--input",
             str(input_scan_path),
             "--experiment",
@@ -192,11 +192,11 @@ def test_optimal_clamping_pressure_and_full_cli_pipeline(tmp_path: Path) -> None
     assert (vc_out / "virtual_compression_panel.png").is_file()
     assert (vc_out / "virtual_compression_metrics.csv").is_file()
 
-    bench_dir = out_root / "results" / exp / "beamtime_benchmark"
+    bench_dir = out_root / "results" / exp / "evaluation"
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts" / "evaluate.py"),
             "--experiments",
             f"porousdiff={exp}",
             "--data-root",
@@ -218,7 +218,7 @@ def test_optimal_clamping_pressure_and_full_cli_pipeline(tmp_path: Path) -> None
         ],
         check=True,
     )
-    bench_report = json.loads((bench_dir / "beamtime_multiplier_report.json").read_text())
+    bench_report = json.loads((bench_dir / "evaluation_report.json").read_text())
     assert "virtual_compression" in bench_report["tio2_mid"]["methods"]
     assert "affine_z_squash_pchip" in bench_report["tio2_mid"]["methods"]
     assert (bench_dir / "orthoslices" / "orthoslices_tio2_mid.png").is_file()
@@ -261,7 +261,7 @@ def test_optimal_clamping_pressure_and_full_cli_pipeline(tmp_path: Path) -> None
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "optimize_clamping_pressure.py"),
+            str(REPO_ROOT / "scripts" / "clamping_sweep.py"),
             "--experiments",
             f"porousdiff={exp}",
             "--data-root",

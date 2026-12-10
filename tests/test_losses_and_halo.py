@@ -29,9 +29,9 @@ from porousdiff.preprocessing import (
     enumerate_cylinder_xy_positions,
     segment_slice_multiphase,
     split_xy_positions_with_buffer,
+    stream_bundle_single_scan,
 )
-from porousdiff_workflows.transport_and_xrd import correlate_xrd_with_microstructure
-from scripts.preprocessing.prepare_local_drive_bundle import stream_bundle_single_scan
+from porousdiff_workflows.xrd import correlate_xrd_with_microstructure
 
 
 def test_pinch_point_and_solid_tortuosity_metrics(tmp_path: Path) -> None:

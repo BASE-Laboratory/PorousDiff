@@ -29,18 +29,16 @@ from porousdiff.metrics import geodesic_pore_tortuosity
 from porousdiff.preprocessing import (
     audit_binning_topology_preservation,
     downsample_volume_rev,
+    stream_bundle_single_scan,
 )
+from porousdiff.training import load_manifest_specs
 from porousdiff.virtual_compression import (
     _compute_tile_starts,
     compute_virtual_compression_fidelity,
 )
-from porousdiff_workflows.optimization import find_optimal_clamping_pressure
-from porousdiff_workflows.transport_and_xrd import (
-    correlate_xrd_with_microstructure,
-    generate_openimpala_job_suite,
-)
-from scripts.preprocessing.prepare_local_drive_bundle import stream_bundle_single_scan
-from scripts.training.train_carbon_conditional_96 import load_manifest_specs
+from porousdiff_workflows.clamping import find_optimal_clamping_pressure
+from porousdiff_workflows.transport import generate_openimpala_job_suite
+from porousdiff_workflows.xrd import correlate_xrd_with_microstructure
 
 
 def test_mixed_unit_manifest_guard_and_openimpala_template_and_tile_symmetry(tmp_path: Path) -> None:
@@ -162,7 +160,7 @@ def test_peer_review_bugfixes_units_resume_tortuosity_tall_baselines_and_stats(t
     exp_mv = "mv_unit_check"
     base_train_cmd = [
         sys.executable,
-        str(REPO_ROOT / "scripts" / "training" / "train_carbon_conditional_96.py"),
+        str(REPO_ROOT / "scripts" / "train.py"),
         "--experiment",
         exp_mv,
         "--data-root",
@@ -209,7 +207,7 @@ def test_peer_review_bugfixes_units_resume_tortuosity_tall_baselines_and_stats(t
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "sample_carbon_conditional_96.py"),
+            str(REPO_ROOT / "scripts" / "sample.py"),
             "--experiment",
             exp_mv,
             "--output-root",
@@ -231,7 +229,7 @@ def test_peer_review_bugfixes_units_resume_tortuosity_tall_baselines_and_stats(t
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts" / "evaluate.py"),
             "--experiments",
             f"porousdiff={exp_mv}",
             "--data-root",
@@ -254,7 +252,7 @@ def test_peer_review_bugfixes_units_resume_tortuosity_tall_baselines_and_stats(t
         check=True,
     )
     mv_rep = json.loads(
-        (out_root / "results" / exp_mv / "beamtime_benchmark" / "beamtime_multiplier_report.json").read_text()
+        (out_root / "results" / exp_mv / "evaluation" / "evaluation_report.json").read_text()
     )
     assert mv_rep["v_mid"]["load_unit"] == "mV/V"
     assert abs(float(mv_rep["v_mid"]["load_value"]) - 0.020) < 1e-6
@@ -263,7 +261,7 @@ def test_peer_review_bugfixes_units_resume_tortuosity_tall_baselines_and_stats(t
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "optimize_clamping_pressure.py"),
+            str(REPO_ROOT / "scripts" / "clamping_sweep.py"),
             "--experiments",
             f"porousdiff={exp_mv}",
             "--data-root",
@@ -524,7 +522,7 @@ def test_reviewer_round2_noop_baseline_multiseed_grid_bounds_and_provenance(tmp_
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts" / "evaluate.py"),
             "--experiments",
             "porousdiff=pd_s42,pd_s43",
             "--data-root",
@@ -545,7 +543,7 @@ def test_reviewer_round2_noop_baseline_multiseed_grid_bounds_and_provenance(tmp_
         ],
         check=True,
     )
-    ms_rep = json.loads((bench_out / "beamtime_multiplier_report.json").read_text())
+    ms_rep = json.loads((bench_out / "evaluation_report.json").read_text())
     held_m = ms_rep["c_255"]["methods"]
     assert "noop_uncompressed" in held_m
     assert held_m["noop_uncompressed"]["s2_improvement_over_noop"] == 0.0
@@ -560,7 +558,7 @@ def test_reviewer_round2_noop_baseline_multiseed_grid_bounds_and_provenance(tmp_
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "optimize_clamping_pressure.py"),
+            str(REPO_ROOT / "scripts" / "clamping_sweep.py"),
             "--experiments",
             "porousdiff=pd_s42,pd_s43",
             "--data-root",

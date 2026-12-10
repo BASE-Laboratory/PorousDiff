@@ -59,7 +59,7 @@ echo "Experiment: ${EXPERIMENT} (max_train_steps=${MAX_TRAIN_STEPS})"
 echo "Training states: ${STATES_ARR[*]}"
 nvidia-smi
 
-exec python -u scripts/training/train_carbon_conditional_96.py \
+exec python -u scripts/train.py \
     --experiment "$EXPERIMENT" \
     --version "$VERSION" \
     --states "${STATES_ARR[@]}" \

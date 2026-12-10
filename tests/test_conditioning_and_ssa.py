@@ -47,11 +47,11 @@ from porousdiff.virtual_compression import (
     compute_virtual_compression_fidelity,
     virtual_compress_volumes,
 )
-from porousdiff_workflows.optimization import (
+from porousdiff_workflows.clamping import (
     compute_transport_and_fom_record,
     find_optimal_clamping_pressure,
 )
-from scripts.evaluation.evaluate_beamtime_multiplier import (
+from porousdiff_workflows.evaluation import (
     evaluate_gate1_verdict,
     evaluate_tiled_vs_tall_reference,
     save_orthoslice_comparison_panel,
@@ -367,7 +367,7 @@ def test_symmetric_cfg_virtual_compression_roundtrip_and_strict_gate1_and_newman
         "zero",
     }
 
-    # Gate 0 audit_bundle_readiness flags strong X vs Y chord anisotropy
+    # Dataset check flags strong X vs Y chord anisotropy
     aniso_root = tmp_path / "aniso_bundle"
     pdir = aniso_root / "patches_aniso_16_v1"
     for sp in ("train", "val"):
@@ -412,7 +412,7 @@ def test_symmetric_cfg_virtual_compression_roundtrip_and_strict_gate1_and_newman
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "audit_bundle_readiness.py"),
+            str(REPO_ROOT / "scripts" / "check_dataset.py"),
             "--manifest-json",
             str(man_p),
             "--data-root",

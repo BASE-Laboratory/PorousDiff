@@ -41,13 +41,6 @@ def _subprocess_env() -> dict[str, str]:
     return env
 
 
-def _resolve_script(*candidates: str) -> Path:
-    for rel in candidates:
-        p = REPO_ROOT / rel
-        if p.is_file():
-            return p
-    raise FileNotFoundError(f"None of {candidates} exist under {REPO_ROOT}")
-
 
 def _sha256_npy(path: Path) -> str:
     arr = np.load(path, allow_pickle=False)
@@ -220,10 +213,7 @@ def _run_pipeline_for_parity(work_dir: Path) -> dict[str, Any]:
     out_root = work_dir / "out"
     _write_deterministic_drive_fixture(drive_root)
 
-    prep_script = _resolve_script(
-        "scripts/prepare_dataset.py",
-        "scripts/preprocessing/prepare_local_drive_bundle.py",
-    )
+    prep_script = REPO_ROOT / "scripts" / "prepare_dataset.py"
     subprocess.run(
         [
             sys.executable,
@@ -298,10 +288,7 @@ def _run_pipeline_for_parity(work_dir: Path) -> dict[str, Any]:
     sf_fixture = FIXTURES_DIR / "ckpt_v053_3phase_zcoord.safetensors"
     (ckpt_dir / "ema_weights.safetensors").write_bytes(sf_fixture.read_bytes())
 
-    sample_script = _resolve_script(
-        "scripts/sample.py",
-        "scripts/evaluation/sample_carbon_conditional_96.py",
-    )
+    sample_script = REPO_ROOT / "scripts" / "sample.py"
     subprocess.run(
         [
             sys.executable,
@@ -340,10 +327,7 @@ def _run_pipeline_for_parity(work_dir: Path) -> dict[str, Any]:
     prob_idx = np.linspace(0, prob_flat.size - 1, num=24).round().astype(np.int64)
     sample_prob_probes = [round(float(prob_flat[i]), 7) for i in prob_idx]
 
-    eval_script = _resolve_script(
-        "scripts/evaluate.py",
-        "scripts/evaluation/evaluate_beamtime_multiplier.py",
-    )
+    eval_script = REPO_ROOT / "scripts" / "evaluate.py"
     eval_out = work_dir / "eval_out"
     subprocess.run(
         [
@@ -372,12 +356,7 @@ def _run_pipeline_for_parity(work_dir: Path) -> dict[str, Any]:
         env=_subprocess_env(),
     )
 
-    rep_path = (
-        eval_out / "evaluation_report.json"
-        if (eval_out / "evaluation_report.json").is_file()
-        else eval_out / "beamtime_multiplier_report.json"
-    )
-    rep = json.loads(rep_path.read_text())
+    rep = json.loads((eval_out / "evaluation_report.json").read_text())
     held = rep["DLS_I12__TiO2_0p026mVV"]
     eval_numbers: dict[str, Any] = {
         "real_solid_fraction": float(held["real"]["metrics"]["solid_fraction"]["mean"]),
@@ -393,10 +372,7 @@ def _run_pipeline_for_parity(work_dir: Path) -> dict[str, Any]:
             "ssa_pore_coating_mc": float(md["metrics"]["ssa_pore_coating_mc"]["mean"]),
         }
 
-    clamp_script = _resolve_script(
-        "scripts/clamping_sweep.py",
-        "scripts/evaluation/optimize_clamping_pressure.py",
-    )
+    clamp_script = REPO_ROOT / "scripts" / "clamping_sweep.py"
     clamp_out = work_dir / "clamp_out"
     subprocess.run(
         [

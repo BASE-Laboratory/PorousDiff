@@ -46,6 +46,32 @@ DEFAULT_CARBON_STATES: dict[str, float] = {
 }
 
 
+def parse_states_arg(entries: list[str] | None, states_json: Path | None) -> dict[str, float]:
+    """Parse `--states` or `--states-json` into `{state: load_value}`."""
+    return parse_state_entries(entries, states_json=states_json, default_states=DEFAULT_CARBON_STATES)
+
+
+def load_manifest_specs(
+    manifest_path: Path,
+    data_root: Path,
+    include_states: set[str] | None = None,
+    exclude_states: set[str] | None = None,
+    include_repeats: bool = False,
+    use_stress_kpa: bool = False,
+) -> tuple[list[ScanSpec], int, float]:
+    """Load training `ScanSpec` entries from `bundle_manifest.json`."""
+    specs, max_phases, ref_vox, _ = load_scan_specs(
+        manifest_json=manifest_path,
+        data_root=data_root,
+        include_states=include_states,
+        exclude_states=exclude_states,
+        include_repeats=include_repeats,
+        use_stress_kpa=use_stress_kpa,
+        min_scans=2,
+    )
+    return specs, max_phases, ref_vox
+
+
 @dataclass
 class _PreemptFlag:
     requested: bool = False

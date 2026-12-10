@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -21,7 +21,10 @@ from porousdiff_workflows.evaluation import (
     select_best_gate1_guidance,
     summarize_interior_loo_reports,
 )
-from porousdiff_workflows.transport import parse_and_plot_openimpala_suite
+from porousdiff_workflows.transport import (
+    has_openimpala_python,
+    parse_and_plot_openimpala_suite,
+)
 
 __all__ = [
     "build_evaluate_parser",
@@ -77,7 +80,8 @@ def build_evaluate_parser() -> argparse.ArgumentParser:
     parser.add_argument("--allow-cpu", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
 
-    # Standalone campaign utility modes (replaces parse_openimpala_suite.py and inline Slurm python -c)
+    # Campaign and OpenImpala utility flags
+    parser.add_argument("--check-openimpala", action="store_true")
     parser.add_argument("--parse-openimpala-dir", type=Path, default=None)
     parser.add_argument("--out-csv", type=Path, default=None)
     parser.add_argument("--print-campaign-arms", choices=["env", "virgin", "arms"], default=None)
@@ -94,6 +98,9 @@ def build_evaluate_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = build_evaluate_parser()
     args = parser.parse_args()
+
+    if args.check_openimpala:
+        sys.exit(0 if has_openimpala_python() else 1)
 
     if args.parse_openimpala_dir is not None:
         parse_and_plot_openimpala_suite(suite_dir=args.parse_openimpala_dir, out_csv=args.out_csv)
