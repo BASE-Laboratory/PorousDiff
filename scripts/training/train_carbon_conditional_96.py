@@ -35,11 +35,12 @@ from porousdiff.data import (
     MATERIAL_TO_ID,
     LoadConditionedPatchDataset,
     MultiElectrodePatchDataset,
+    ScanSpec,
     capture_rng_states,
     decode_channels_to_phases,
     default_project_root,
-    resolve_manifest_state_subset,
-    resolve_scan_load_value,
+    load_scan_specs,
+    parse_state_entries,
     restore_rng_states,
 )
 from porousdiff.losses import PhysicsInformedDiffusionLoss, reconstruct_x0
@@ -50,7 +51,6 @@ from porousdiff.models import (
     build_noise_scheduler,
     save_ema_safetensors,
 )
-from porousdiff.preprocessing import parse_load_value
 
 DEFAULT_CARBON_STATES = {
     "Op008mVV": 0.008,
@@ -62,22 +62,7 @@ DEFAULT_CARBON_STATES = {
 def parse_states_arg(
     entries: list[str] | None, states_json: Path | None
 ) -> dict[str, float]:
-    if states_json is not None:
-        with states_json.open("r") as f:
-            raw = json.load(f)
-        return {str(k): float(v) for k, v in raw.items()}
-    if not entries:
-        return dict(DEFAULT_CARBON_STATES)
-
-    mapping: dict[str, float] = {}
-    for item in entries:
-        if "=" in item:
-            name, val_s = item.split("=", 1)
-            mapping[name.strip()] = float(val_s.strip())
-        else:
-            name = item.strip()
-            mapping[name] = parse_load_value(name)
-    return mapping
+    return parse_state_entries(entries, states_json=states_json, default_states=DEFAULT_CARBON_STATES)
 
 
 def load_manifest_specs(
@@ -87,90 +72,16 @@ def load_manifest_specs(
     exclude_states: set[str] | None = None,
     include_repeats: bool = False,
     use_stress_kpa: bool = False,
-) -> tuple[list[dict[str, object]], int, float]:
-    with manifest_path.open("r") as f:
-        manifest = json.load(f)
-
-    all_scans = list(manifest.get("scans", []))
-    inc_resolved = resolve_manifest_state_subset(
-        all_scans, sorted(include_states) if include_states is not None else None, "--include-states"
+) -> tuple[list[ScanSpec], int, float]:
+    specs, max_phases, ref_vox, _ = load_scan_specs(
+        manifest_json=manifest_path,
+        data_root=data_root,
+        include_states=include_states,
+        exclude_states=exclude_states,
+        include_repeats=include_repeats,
+        use_stress_kpa=use_stress_kpa,
+        min_scans=2,
     )
-    exc_resolved = resolve_manifest_state_subset(
-        all_scans, sorted(exclude_states) if exclude_states is not None else None, "--exclude-states"
-    )
-
-    specs: list[dict[str, object]] = []
-    max_phases = 2
-    vox_list: list[float] = []
-
-    filtered_scans: list[dict[str, object]] = []
-    for scan in all_scans:
-        st = str(scan["state"])
-        if not include_repeats and bool(scan.get("is_repeat_or_secondary", False)):
-            if inc_resolved is None or st not in inc_resolved:
-                continue
-        if inc_resolved is not None and st not in inc_resolved:
-            continue
-        if exc_resolved is not None and st in exc_resolved:
-            continue
-        filtered_scans.append(scan)
-
-    if len(filtered_scans) < 2:
-        raise ValueError(f"Manifest filtering yielded < 2 training states ({len(filtered_scans)} found)")
-
-    eff_use_kpa = bool(use_stress_kpa)
-    units_seen = {str(sc.get("load_unit", "mv_per_v")).lower() for sc in filtered_scans}
-    beams_seen = {str(sc.get("beamline", "primary")) for sc in filtered_scans}
-    all_have_kpa = all(sc.get("stress_kpa") is not None for sc in filtered_scans)
-
-    if eff_use_kpa and not all_have_kpa:
-        missing = [str(sc["state"]) for sc in filtered_scans if sc.get("stress_kpa") is None]
-        raise ValueError(
-            f"--use-stress-kpa requested, but manifest scans lack calibrated stress_kpa: {missing}. "
-            "Supply --kpa-per-mvv / --punch-diameter-mm or stress_kpa in --loads-csv."
-        )
-
-    if not eff_use_kpa and (len(units_seen) > 1 or len(beams_seen) > 1):
-        if all_have_kpa:
-            print(
-                f"Notice: Multi-unit ({sorted(units_seen)}) or multi-beamline ({sorted(beams_seen)}) "
-                "manifest detected; automatically conditioning on calibrated stress_kpa.",
-                flush=True,
-            )
-            eff_use_kpa = True
-        else:
-            missing = [str(sc["state"]) for sc in filtered_scans if sc.get("stress_kpa") is None]
-            raise ValueError(
-                f"Cannot mix uncalibrated load units {sorted(units_seen)} or beamlines {sorted(beams_seen)} "
-                f"without stress_kpa (missing on {missing}). Calibrate stress_kpa via --kpa-per-mvv, "
-                "--punch-diameter-mm, or --loads-csv before multi-rig training."
-            )
-
-    for scan in filtered_scans:
-        st = str(scan["state"])
-        load_val = resolve_scan_load_value(scan, eff_use_kpa)
-
-        eff_vox = float(scan.get("effective_voxel_size_um", manifest.get("effective_voxel_size_um", 1.0)))  # type: ignore[arg-type]
-        n_ph = int(scan.get("num_phases", 2))  # type: ignore[arg-type]
-        max_phases = max(max_phases, n_ph)
-        vox_list.append(eff_vox)
-
-        patch_dir_name = scan.get("patch_dir_name")
-        patch_dir = (data_root / str(patch_dir_name)) if patch_dir_name else None
-
-        specs.append(
-            {
-                "state": st,
-                "material": str(scan.get("material", "virgin_carbon")),
-                "load_value": load_val,
-                "used_stress_kpa": eff_use_kpa,
-                "voxel_size_um": eff_vox,
-                "num_phases": n_ph,
-                "patch_dir": str(patch_dir) if (patch_dir and patch_dir.is_dir()) else None,
-            }
-        )
-
-    ref_vox = float(np.median(vox_list)) if vox_list else 1.0
     return specs, max_phases, ref_vox
 
 
@@ -200,11 +111,13 @@ def validate_resume_config(saved_cfg: dict[str, object], current_cfg: dict[str, 
     def _norm_specs(items: object) -> list[tuple[str, float, str]]:
         if not isinstance(items, list):
             return []
-        return sorted(
-            (str(s["state"]), round(float(s["load_value"]), 6), str(s.get("material", "virgin_carbon")))
-            for s in items
-            if isinstance(s, dict)
-        )
+        out: list[tuple[str, float, str]] = []
+        for s in items:
+            if isinstance(s, ScanSpec):
+                out.append((s.state, round(s.load_value, 6), s.material))
+            elif isinstance(s, dict):
+                out.append((str(s["state"]), round(float(s["load_value"]), 6), str(s.get("material", "virgin_carbon"))))
+        return sorted(out)
 
     if _norm_specs(saved_cfg.get("scan_specs")) != _norm_specs(current_cfg.get("scan_specs")):
         mismatches.append("scan_specs (training states, loads, or materials) differ from checkpoint")
@@ -530,11 +443,11 @@ def main() -> None:
             include_repeats=args.include_repeats,
             use_stress_kpa=args.use_stress_kpa,
         )
-        if scan_specs and bool(scan_specs[0].get("used_stress_kpa", False)):
+        if scan_specs and scan_specs[0].used_stress_kpa:
             args.use_stress_kpa = True
         num_phases = args.num_phases if args.num_phases in (2, 3) else inferred_phases
         num_materials = len(MATERIAL_TO_ID)
-        states = {str(s["state"]): float(s["load_value"]) for s in scan_specs}  # type: ignore[arg-type]
+        states = {s.state: s.load_value for s in scan_specs}
         load_min = min(states.values())
         load_max = max(states.values())
         if load_max <= load_min:
@@ -767,7 +680,7 @@ def main() -> None:
         "max_train_steps": int(args.max_train_steps),
         "total_opt_steps_planned": total_opt_steps,
         "states": states,
-        "scan_specs": scan_specs,
+        "scan_specs": [s.to_dict() for s in scan_specs],
         "version": args.version,
     }
 

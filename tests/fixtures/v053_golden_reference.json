@@ -1,0 +1,2743 @@
+{
+  "recorded_at_commit": "e99ff55",
+  "checkpoints": {
+    "2phase_fourier": {
+      "state_dict_keys": [
+        "load_min",
+        "load_max",
+        "ref_voxel_size_um",
+        "unet.conv_in.conv.weight",
+        "unet.conv_in.conv.bias",
+        "unet.time_embed.0.weight",
+        "unet.time_embed.0.bias",
+        "unet.time_embed.2.weight",
+        "unet.time_embed.2.bias",
+        "unet.class_embedding.null_embedding",
+        "unet.class_embedding.mlp.0.weight",
+        "unet.class_embedding.mlp.0.bias",
+        "unet.class_embedding.mlp.2.weight",
+        "unet.class_embedding.mlp.2.bias",
+        "unet.down_blocks.0.resnets.0.norm1.weight",
+        "unet.down_blocks.0.resnets.0.norm1.bias",
+        "unet.down_blocks.0.resnets.0.conv1.conv.weight",
+        "unet.down_blocks.0.resnets.0.conv1.conv.bias",
+        "unet.down_blocks.0.resnets.0.time_emb_proj.weight",
+        "unet.down_blocks.0.resnets.0.time_emb_proj.bias",
+        "unet.down_blocks.0.resnets.0.norm2.weight",
+        "unet.down_blocks.0.resnets.0.norm2.bias",
+        "unet.down_blocks.0.resnets.0.conv2.conv.weight",
+        "unet.down_blocks.0.resnets.0.conv2.conv.bias",
+        "unet.down_blocks.0.downsampler.op.conv.weight",
+        "unet.down_blocks.0.downsampler.op.conv.bias",
+        "unet.down_blocks.1.attentions.0.norm.weight",
+        "unet.down_blocks.1.attentions.0.norm.bias",
+        "unet.down_blocks.1.attentions.0.attn.out_proj.weight",
+        "unet.down_blocks.1.attentions.0.attn.out_proj.bias",
+        "unet.down_blocks.1.attentions.0.attn.to_q.weight",
+        "unet.down_blocks.1.attentions.0.attn.to_q.bias",
+        "unet.down_blocks.1.attentions.0.attn.to_k.weight",
+        "unet.down_blocks.1.attentions.0.attn.to_k.bias",
+        "unet.down_blocks.1.attentions.0.attn.to_v.weight",
+        "unet.down_blocks.1.attentions.0.attn.to_v.bias",
+        "unet.down_blocks.1.resnets.0.norm1.weight",
+        "unet.down_blocks.1.resnets.0.norm1.bias",
+        "unet.down_blocks.1.resnets.0.conv1.conv.weight",
+        "unet.down_blocks.1.resnets.0.conv1.conv.bias",
+        "unet.down_blocks.1.resnets.0.time_emb_proj.weight",
+        "unet.down_blocks.1.resnets.0.time_emb_proj.bias",
+        "unet.down_blocks.1.resnets.0.norm2.weight",
+        "unet.down_blocks.1.resnets.0.norm2.bias",
+        "unet.down_blocks.1.resnets.0.conv2.conv.weight",
+        "unet.down_blocks.1.resnets.0.conv2.conv.bias",
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.weight",
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.bias",
+        "unet.middle_block.resnet_1.norm1.weight",
+        "unet.middle_block.resnet_1.norm1.bias",
+        "unet.middle_block.resnet_1.conv1.conv.weight",
+        "unet.middle_block.resnet_1.conv1.conv.bias",
+        "unet.middle_block.resnet_1.time_emb_proj.weight",
+        "unet.middle_block.resnet_1.time_emb_proj.bias",
+        "unet.middle_block.resnet_1.norm2.weight",
+        "unet.middle_block.resnet_1.norm2.bias",
+        "unet.middle_block.resnet_1.conv2.conv.weight",
+        "unet.middle_block.resnet_1.conv2.conv.bias",
+        "unet.middle_block.attention.norm.weight",
+        "unet.middle_block.attention.norm.bias",
+        "unet.middle_block.attention.attn.out_proj.weight",
+        "unet.middle_block.attention.attn.out_proj.bias",
+        "unet.middle_block.attention.attn.to_q.weight",
+        "unet.middle_block.attention.attn.to_q.bias",
+        "unet.middle_block.attention.attn.to_k.weight",
+        "unet.middle_block.attention.attn.to_k.bias",
+        "unet.middle_block.attention.attn.to_v.weight",
+        "unet.middle_block.attention.attn.to_v.bias",
+        "unet.middle_block.resnet_2.norm1.weight",
+        "unet.middle_block.resnet_2.norm1.bias",
+        "unet.middle_block.resnet_2.conv1.conv.weight",
+        "unet.middle_block.resnet_2.conv1.conv.bias",
+        "unet.middle_block.resnet_2.time_emb_proj.weight",
+        "unet.middle_block.resnet_2.time_emb_proj.bias",
+        "unet.middle_block.resnet_2.norm2.weight",
+        "unet.middle_block.resnet_2.norm2.bias",
+        "unet.middle_block.resnet_2.conv2.conv.weight",
+        "unet.middle_block.resnet_2.conv2.conv.bias",
+        "unet.up_blocks.0.resnets.0.norm1.weight",
+        "unet.up_blocks.0.resnets.0.norm1.bias",
+        "unet.up_blocks.0.resnets.0.conv1.conv.weight",
+        "unet.up_blocks.0.resnets.0.conv1.conv.bias",
+        "unet.up_blocks.0.resnets.0.time_emb_proj.weight",
+        "unet.up_blocks.0.resnets.0.time_emb_proj.bias",
+        "unet.up_blocks.0.resnets.0.norm2.weight",
+        "unet.up_blocks.0.resnets.0.norm2.bias",
+        "unet.up_blocks.0.resnets.0.conv2.conv.weight",
+        "unet.up_blocks.0.resnets.0.conv2.conv.bias",
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.weight",
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.bias",
+        "unet.up_blocks.0.resnets.1.norm1.weight",
+        "unet.up_blocks.0.resnets.1.norm1.bias",
+        "unet.up_blocks.0.resnets.1.conv1.conv.weight",
+        "unet.up_blocks.0.resnets.1.conv1.conv.bias",
+        "unet.up_blocks.0.resnets.1.time_emb_proj.weight",
+        "unet.up_blocks.0.resnets.1.time_emb_proj.bias",
+        "unet.up_blocks.0.resnets.1.norm2.weight",
+        "unet.up_blocks.0.resnets.1.norm2.bias",
+        "unet.up_blocks.0.resnets.1.conv2.conv.weight",
+        "unet.up_blocks.0.resnets.1.conv2.conv.bias",
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.weight",
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.bias",
+        "unet.up_blocks.0.attentions.0.norm.weight",
+        "unet.up_blocks.0.attentions.0.norm.bias",
+        "unet.up_blocks.0.attentions.0.attn.out_proj.weight",
+        "unet.up_blocks.0.attentions.0.attn.out_proj.bias",
+        "unet.up_blocks.0.attentions.0.attn.to_q.weight",
+        "unet.up_blocks.0.attentions.0.attn.to_q.bias",
+        "unet.up_blocks.0.attentions.0.attn.to_k.weight",
+        "unet.up_blocks.0.attentions.0.attn.to_k.bias",
+        "unet.up_blocks.0.attentions.0.attn.to_v.weight",
+        "unet.up_blocks.0.attentions.0.attn.to_v.bias",
+        "unet.up_blocks.0.attentions.1.norm.weight",
+        "unet.up_blocks.0.attentions.1.norm.bias",
+        "unet.up_blocks.0.attentions.1.attn.out_proj.weight",
+        "unet.up_blocks.0.attentions.1.attn.out_proj.bias",
+        "unet.up_blocks.0.attentions.1.attn.to_q.weight",
+        "unet.up_blocks.0.attentions.1.attn.to_q.bias",
+        "unet.up_blocks.0.attentions.1.attn.to_k.weight",
+        "unet.up_blocks.0.attentions.1.attn.to_k.bias",
+        "unet.up_blocks.0.attentions.1.attn.to_v.weight",
+        "unet.up_blocks.0.attentions.1.attn.to_v.bias",
+        "unet.up_blocks.0.upsampler.postconv.conv.weight",
+        "unet.up_blocks.0.upsampler.postconv.conv.bias",
+        "unet.up_blocks.1.resnets.0.norm1.weight",
+        "unet.up_blocks.1.resnets.0.norm1.bias",
+        "unet.up_blocks.1.resnets.0.conv1.conv.weight",
+        "unet.up_blocks.1.resnets.0.conv1.conv.bias",
+        "unet.up_blocks.1.resnets.0.time_emb_proj.weight",
+        "unet.up_blocks.1.resnets.0.time_emb_proj.bias",
+        "unet.up_blocks.1.resnets.0.norm2.weight",
+        "unet.up_blocks.1.resnets.0.norm2.bias",
+        "unet.up_blocks.1.resnets.0.conv2.conv.weight",
+        "unet.up_blocks.1.resnets.0.conv2.conv.bias",
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.weight",
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.bias",
+        "unet.up_blocks.1.resnets.1.norm1.weight",
+        "unet.up_blocks.1.resnets.1.norm1.bias",
+        "unet.up_blocks.1.resnets.1.conv1.conv.weight",
+        "unet.up_blocks.1.resnets.1.conv1.conv.bias",
+        "unet.up_blocks.1.resnets.1.time_emb_proj.weight",
+        "unet.up_blocks.1.resnets.1.time_emb_proj.bias",
+        "unet.up_blocks.1.resnets.1.norm2.weight",
+        "unet.up_blocks.1.resnets.1.norm2.bias",
+        "unet.up_blocks.1.resnets.1.conv2.conv.weight",
+        "unet.up_blocks.1.resnets.1.conv2.conv.bias",
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.weight",
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.bias",
+        "unet.out.0.weight",
+        "unet.out.0.bias",
+        "unet.out.2.conv.weight",
+        "unet.out.2.conv.bias"
+      ],
+      "state_dict_shapes": {
+        "load_min": [],
+        "load_max": [],
+        "ref_voxel_size_um": [],
+        "unet.conv_in.conv.weight": [
+          4,
+          3,
+          3,
+          3,
+          3
+        ],
+        "unet.conv_in.conv.bias": [
+          4
+        ],
+        "unet.time_embed.0.weight": [
+          16,
+          4
+        ],
+        "unet.time_embed.0.bias": [
+          16
+        ],
+        "unet.time_embed.2.weight": [
+          16,
+          16
+        ],
+        "unet.time_embed.2.bias": [
+          16
+        ],
+        "unet.class_embedding.null_embedding": [
+          1,
+          16
+        ],
+        "unet.class_embedding.mlp.0.weight": [
+          16,
+          33
+        ],
+        "unet.class_embedding.mlp.0.bias": [
+          16
+        ],
+        "unet.class_embedding.mlp.2.weight": [
+          16,
+          16
+        ],
+        "unet.class_embedding.mlp.2.bias": [
+          16
+        ],
+        "unet.down_blocks.0.resnets.0.norm1.weight": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm1.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.conv1.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.resnets.0.conv1.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.down_blocks.0.resnets.0.time_emb_proj.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm2.weight": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm2.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.resnets.0.conv2.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.0.downsampler.op.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.downsampler.op.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.1.attentions.0.norm.weight": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.norm.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.out_proj.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_q.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_k.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_v.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm1.weight": [
+          4
+        ],
+        "unet.down_blocks.1.resnets.0.norm1.bias": [
+          4
+        ],
+        "unet.down_blocks.1.resnets.0.conv1.conv.weight": [
+          8,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.1.resnets.0.conv1.conv.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.down_blocks.1.resnets.0.time_emb_proj.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm2.weight": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm2.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.1.resnets.0.conv2.conv.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.weight": [
+          8,
+          4,
+          1,
+          1,
+          1
+        ],
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm1.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm1.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.conv1.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_1.conv1.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.middle_block.resnet_1.time_emb_proj.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm2.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm2.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_1.conv2.conv.bias": [
+          8
+        ],
+        "unet.middle_block.attention.norm.weight": [
+          8
+        ],
+        "unet.middle_block.attention.norm.bias": [
+          8
+        ],
+        "unet.middle_block.attention.attn.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.attn.out_proj.bias": [
+          8
+        ],
+        "unet.middle_block.attention.attn.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.attn.to_q.bias": [
+          8
+        ],
+        "unet.middle_block.attention.attn.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.attn.to_k.bias": [
+          8
+        ],
+        "unet.middle_block.attention.attn.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.attn.to_v.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm1.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm1.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.conv1.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_2.conv1.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.middle_block.resnet_2.time_emb_proj.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm2.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm2.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_2.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm1.weight": [
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.norm1.bias": [
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.conv1.conv.weight": [
+          8,
+          16,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.0.conv1.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.time_emb_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm2.weight": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.0.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.weight": [
+          8,
+          16,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm1.weight": [
+          12
+        ],
+        "unet.up_blocks.0.resnets.1.norm1.bias": [
+          12
+        ],
+        "unet.up_blocks.0.resnets.1.conv1.conv.weight": [
+          8,
+          12,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.1.conv1.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.up_blocks.0.resnets.1.time_emb_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm2.weight": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.1.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.weight": [
+          8,
+          12,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.norm.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.norm.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.out_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_q.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_k.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_v.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.norm.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.norm.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.out_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_q.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_k.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_v.bias": [
+          8
+        ],
+        "unet.up_blocks.0.upsampler.postconv.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.upsampler.postconv.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.0.norm1.weight": [
+          12
+        ],
+        "unet.up_blocks.1.resnets.0.norm1.bias": [
+          12
+        ],
+        "unet.up_blocks.1.resnets.0.conv1.conv.weight": [
+          4,
+          12,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.0.conv1.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.up_blocks.1.resnets.0.time_emb_proj.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.norm2.weight": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.norm2.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.0.conv2.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.weight": [
+          4,
+          12,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm1.weight": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.1.norm1.bias": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.1.conv1.conv.weight": [
+          4,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.1.conv1.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.up_blocks.1.resnets.1.time_emb_proj.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm2.weight": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm2.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.1.conv2.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.weight": [
+          4,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.bias": [
+          4
+        ],
+        "unet.out.0.weight": [
+          4
+        ],
+        "unet.out.0.bias": [
+          4
+        ],
+        "unet.out.2.conv.weight": [
+          1,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.out.2.conv.bias": [
+          1
+        ]
+      },
+      "probe_forward_cfg": [
+        -0.0334252,
+        0.181237,
+        -0.4513606,
+        0.1219365,
+        0.7152688,
+        -0.1817408,
+        0.1483969,
+        -0.1478739,
+        0.1828671,
+        -0.4716069,
+        0.0337697,
+        -0.2552047,
+        -0.5058399,
+        -0.1748784,
+        -0.2189324,
+        -0.3068284,
+        -0.0381379,
+        -0.1856816,
+        -0.6850684,
+        -0.64663,
+        -0.1243418,
+        -0.6012691,
+        0.2234741,
+        -0.0535753
+      ]
+    },
+    "3phase_zcoord": {
+      "state_dict_keys": [
+        "load_min",
+        "load_max",
+        "ref_voxel_size_um",
+        "unet.conv_in.conv.weight",
+        "unet.conv_in.conv.bias",
+        "unet.time_embed.0.weight",
+        "unet.time_embed.0.bias",
+        "unet.time_embed.2.weight",
+        "unet.time_embed.2.bias",
+        "unet.class_embedding.null_embedding",
+        "unet.class_embedding.material_embedding.weight",
+        "unet.class_embedding.load_mlp.0.weight",
+        "unet.class_embedding.load_mlp.0.bias",
+        "unet.class_embedding.load_mlp.2.weight",
+        "unet.class_embedding.load_mlp.2.bias",
+        "unet.class_embedding.vox_mlp.0.weight",
+        "unet.class_embedding.vox_mlp.0.bias",
+        "unet.class_embedding.vox_mlp.2.weight",
+        "unet.class_embedding.vox_mlp.2.bias",
+        "unet.class_embedding.fusion_mlp.1.weight",
+        "unet.class_embedding.fusion_mlp.1.bias",
+        "unet.down_blocks.0.resnets.0.norm1.weight",
+        "unet.down_blocks.0.resnets.0.norm1.bias",
+        "unet.down_blocks.0.resnets.0.conv1.conv.weight",
+        "unet.down_blocks.0.resnets.0.conv1.conv.bias",
+        "unet.down_blocks.0.resnets.0.time_emb_proj.weight",
+        "unet.down_blocks.0.resnets.0.time_emb_proj.bias",
+        "unet.down_blocks.0.resnets.0.norm2.weight",
+        "unet.down_blocks.0.resnets.0.norm2.bias",
+        "unet.down_blocks.0.resnets.0.conv2.conv.weight",
+        "unet.down_blocks.0.resnets.0.conv2.conv.bias",
+        "unet.down_blocks.0.downsampler.op.conv.weight",
+        "unet.down_blocks.0.downsampler.op.conv.bias",
+        "unet.down_blocks.1.attentions.0.norm.weight",
+        "unet.down_blocks.1.attentions.0.norm.bias",
+        "unet.down_blocks.1.attentions.0.attn.out_proj.weight",
+        "unet.down_blocks.1.attentions.0.attn.out_proj.bias",
+        "unet.down_blocks.1.attentions.0.attn.to_q.weight",
+        "unet.down_blocks.1.attentions.0.attn.to_q.bias",
+        "unet.down_blocks.1.attentions.0.attn.to_k.weight",
+        "unet.down_blocks.1.attentions.0.attn.to_k.bias",
+        "unet.down_blocks.1.attentions.0.attn.to_v.weight",
+        "unet.down_blocks.1.attentions.0.attn.to_v.bias",
+        "unet.down_blocks.1.resnets.0.norm1.weight",
+        "unet.down_blocks.1.resnets.0.norm1.bias",
+        "unet.down_blocks.1.resnets.0.conv1.conv.weight",
+        "unet.down_blocks.1.resnets.0.conv1.conv.bias",
+        "unet.down_blocks.1.resnets.0.time_emb_proj.weight",
+        "unet.down_blocks.1.resnets.0.time_emb_proj.bias",
+        "unet.down_blocks.1.resnets.0.norm2.weight",
+        "unet.down_blocks.1.resnets.0.norm2.bias",
+        "unet.down_blocks.1.resnets.0.conv2.conv.weight",
+        "unet.down_blocks.1.resnets.0.conv2.conv.bias",
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.weight",
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.bias",
+        "unet.middle_block.resnet_1.norm1.weight",
+        "unet.middle_block.resnet_1.norm1.bias",
+        "unet.middle_block.resnet_1.conv1.conv.weight",
+        "unet.middle_block.resnet_1.conv1.conv.bias",
+        "unet.middle_block.resnet_1.time_emb_proj.weight",
+        "unet.middle_block.resnet_1.time_emb_proj.bias",
+        "unet.middle_block.resnet_1.norm2.weight",
+        "unet.middle_block.resnet_1.norm2.bias",
+        "unet.middle_block.resnet_1.conv2.conv.weight",
+        "unet.middle_block.resnet_1.conv2.conv.bias",
+        "unet.middle_block.attention.norm.weight",
+        "unet.middle_block.attention.norm.bias",
+        "unet.middle_block.attention.attn.out_proj.weight",
+        "unet.middle_block.attention.attn.out_proj.bias",
+        "unet.middle_block.attention.attn.to_q.weight",
+        "unet.middle_block.attention.attn.to_q.bias",
+        "unet.middle_block.attention.attn.to_k.weight",
+        "unet.middle_block.attention.attn.to_k.bias",
+        "unet.middle_block.attention.attn.to_v.weight",
+        "unet.middle_block.attention.attn.to_v.bias",
+        "unet.middle_block.resnet_2.norm1.weight",
+        "unet.middle_block.resnet_2.norm1.bias",
+        "unet.middle_block.resnet_2.conv1.conv.weight",
+        "unet.middle_block.resnet_2.conv1.conv.bias",
+        "unet.middle_block.resnet_2.time_emb_proj.weight",
+        "unet.middle_block.resnet_2.time_emb_proj.bias",
+        "unet.middle_block.resnet_2.norm2.weight",
+        "unet.middle_block.resnet_2.norm2.bias",
+        "unet.middle_block.resnet_2.conv2.conv.weight",
+        "unet.middle_block.resnet_2.conv2.conv.bias",
+        "unet.up_blocks.0.resnets.0.norm1.weight",
+        "unet.up_blocks.0.resnets.0.norm1.bias",
+        "unet.up_blocks.0.resnets.0.conv1.conv.weight",
+        "unet.up_blocks.0.resnets.0.conv1.conv.bias",
+        "unet.up_blocks.0.resnets.0.time_emb_proj.weight",
+        "unet.up_blocks.0.resnets.0.time_emb_proj.bias",
+        "unet.up_blocks.0.resnets.0.norm2.weight",
+        "unet.up_blocks.0.resnets.0.norm2.bias",
+        "unet.up_blocks.0.resnets.0.conv2.conv.weight",
+        "unet.up_blocks.0.resnets.0.conv2.conv.bias",
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.weight",
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.bias",
+        "unet.up_blocks.0.resnets.1.norm1.weight",
+        "unet.up_blocks.0.resnets.1.norm1.bias",
+        "unet.up_blocks.0.resnets.1.conv1.conv.weight",
+        "unet.up_blocks.0.resnets.1.conv1.conv.bias",
+        "unet.up_blocks.0.resnets.1.time_emb_proj.weight",
+        "unet.up_blocks.0.resnets.1.time_emb_proj.bias",
+        "unet.up_blocks.0.resnets.1.norm2.weight",
+        "unet.up_blocks.0.resnets.1.norm2.bias",
+        "unet.up_blocks.0.resnets.1.conv2.conv.weight",
+        "unet.up_blocks.0.resnets.1.conv2.conv.bias",
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.weight",
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.bias",
+        "unet.up_blocks.0.attentions.0.norm.weight",
+        "unet.up_blocks.0.attentions.0.norm.bias",
+        "unet.up_blocks.0.attentions.0.attn.out_proj.weight",
+        "unet.up_blocks.0.attentions.0.attn.out_proj.bias",
+        "unet.up_blocks.0.attentions.0.attn.to_q.weight",
+        "unet.up_blocks.0.attentions.0.attn.to_q.bias",
+        "unet.up_blocks.0.attentions.0.attn.to_k.weight",
+        "unet.up_blocks.0.attentions.0.attn.to_k.bias",
+        "unet.up_blocks.0.attentions.0.attn.to_v.weight",
+        "unet.up_blocks.0.attentions.0.attn.to_v.bias",
+        "unet.up_blocks.0.attentions.1.norm.weight",
+        "unet.up_blocks.0.attentions.1.norm.bias",
+        "unet.up_blocks.0.attentions.1.attn.out_proj.weight",
+        "unet.up_blocks.0.attentions.1.attn.out_proj.bias",
+        "unet.up_blocks.0.attentions.1.attn.to_q.weight",
+        "unet.up_blocks.0.attentions.1.attn.to_q.bias",
+        "unet.up_blocks.0.attentions.1.attn.to_k.weight",
+        "unet.up_blocks.0.attentions.1.attn.to_k.bias",
+        "unet.up_blocks.0.attentions.1.attn.to_v.weight",
+        "unet.up_blocks.0.attentions.1.attn.to_v.bias",
+        "unet.up_blocks.0.upsampler.postconv.conv.weight",
+        "unet.up_blocks.0.upsampler.postconv.conv.bias",
+        "unet.up_blocks.1.resnets.0.norm1.weight",
+        "unet.up_blocks.1.resnets.0.norm1.bias",
+        "unet.up_blocks.1.resnets.0.conv1.conv.weight",
+        "unet.up_blocks.1.resnets.0.conv1.conv.bias",
+        "unet.up_blocks.1.resnets.0.time_emb_proj.weight",
+        "unet.up_blocks.1.resnets.0.time_emb_proj.bias",
+        "unet.up_blocks.1.resnets.0.norm2.weight",
+        "unet.up_blocks.1.resnets.0.norm2.bias",
+        "unet.up_blocks.1.resnets.0.conv2.conv.weight",
+        "unet.up_blocks.1.resnets.0.conv2.conv.bias",
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.weight",
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.bias",
+        "unet.up_blocks.1.resnets.1.norm1.weight",
+        "unet.up_blocks.1.resnets.1.norm1.bias",
+        "unet.up_blocks.1.resnets.1.conv1.conv.weight",
+        "unet.up_blocks.1.resnets.1.conv1.conv.bias",
+        "unet.up_blocks.1.resnets.1.time_emb_proj.weight",
+        "unet.up_blocks.1.resnets.1.time_emb_proj.bias",
+        "unet.up_blocks.1.resnets.1.norm2.weight",
+        "unet.up_blocks.1.resnets.1.norm2.bias",
+        "unet.up_blocks.1.resnets.1.conv2.conv.weight",
+        "unet.up_blocks.1.resnets.1.conv2.conv.bias",
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.weight",
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.bias",
+        "unet.out.0.weight",
+        "unet.out.0.bias",
+        "unet.out.2.conv.weight",
+        "unet.out.2.conv.bias"
+      ],
+      "state_dict_shapes": {
+        "load_min": [],
+        "load_max": [],
+        "ref_voxel_size_um": [],
+        "unet.conv_in.conv.weight": [
+          4,
+          6,
+          3,
+          3,
+          3
+        ],
+        "unet.conv_in.conv.bias": [
+          4
+        ],
+        "unet.time_embed.0.weight": [
+          16,
+          4
+        ],
+        "unet.time_embed.0.bias": [
+          16
+        ],
+        "unet.time_embed.2.weight": [
+          16,
+          16
+        ],
+        "unet.time_embed.2.bias": [
+          16
+        ],
+        "unet.class_embedding.null_embedding": [
+          1,
+          16
+        ],
+        "unet.class_embedding.material_embedding.weight": [
+          3,
+          16
+        ],
+        "unet.class_embedding.load_mlp.0.weight": [
+          16,
+          33
+        ],
+        "unet.class_embedding.load_mlp.0.bias": [
+          16
+        ],
+        "unet.class_embedding.load_mlp.2.weight": [
+          16,
+          16
+        ],
+        "unet.class_embedding.load_mlp.2.bias": [
+          16
+        ],
+        "unet.class_embedding.vox_mlp.0.weight": [
+          16,
+          33
+        ],
+        "unet.class_embedding.vox_mlp.0.bias": [
+          16
+        ],
+        "unet.class_embedding.vox_mlp.2.weight": [
+          16,
+          16
+        ],
+        "unet.class_embedding.vox_mlp.2.bias": [
+          16
+        ],
+        "unet.class_embedding.fusion_mlp.1.weight": [
+          16,
+          16
+        ],
+        "unet.class_embedding.fusion_mlp.1.bias": [
+          16
+        ],
+        "unet.down_blocks.0.resnets.0.norm1.weight": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm1.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.conv1.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.resnets.0.conv1.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.down_blocks.0.resnets.0.time_emb_proj.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm2.weight": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm2.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.resnets.0.conv2.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.0.downsampler.op.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.downsampler.op.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.1.attentions.0.norm.weight": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.norm.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.out_proj.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_q.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_k.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.attn.to_v.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm1.weight": [
+          4
+        ],
+        "unet.down_blocks.1.resnets.0.norm1.bias": [
+          4
+        ],
+        "unet.down_blocks.1.resnets.0.conv1.conv.weight": [
+          8,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.1.resnets.0.conv1.conv.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.down_blocks.1.resnets.0.time_emb_proj.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm2.weight": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm2.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.1.resnets.0.conv2.conv.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.weight": [
+          8,
+          4,
+          1,
+          1,
+          1
+        ],
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm1.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm1.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.conv1.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_1.conv1.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.middle_block.resnet_1.time_emb_proj.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm2.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm2.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_1.conv2.conv.bias": [
+          8
+        ],
+        "unet.middle_block.attention.norm.weight": [
+          8
+        ],
+        "unet.middle_block.attention.norm.bias": [
+          8
+        ],
+        "unet.middle_block.attention.attn.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.attn.out_proj.bias": [
+          8
+        ],
+        "unet.middle_block.attention.attn.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.attn.to_q.bias": [
+          8
+        ],
+        "unet.middle_block.attention.attn.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.attn.to_k.bias": [
+          8
+        ],
+        "unet.middle_block.attention.attn.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.attn.to_v.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm1.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm1.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.conv1.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_2.conv1.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.middle_block.resnet_2.time_emb_proj.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm2.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm2.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_2.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm1.weight": [
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.norm1.bias": [
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.conv1.conv.weight": [
+          8,
+          16,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.0.conv1.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.time_emb_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm2.weight": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.0.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.weight": [
+          8,
+          16,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm1.weight": [
+          12
+        ],
+        "unet.up_blocks.0.resnets.1.norm1.bias": [
+          12
+        ],
+        "unet.up_blocks.0.resnets.1.conv1.conv.weight": [
+          8,
+          12,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.1.conv1.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.up_blocks.0.resnets.1.time_emb_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm2.weight": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.1.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.weight": [
+          8,
+          12,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.norm.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.norm.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.out_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_q.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_k.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.attn.to_v.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.norm.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.norm.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.out_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_q.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_k.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.attn.to_v.bias": [
+          8
+        ],
+        "unet.up_blocks.0.upsampler.postconv.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.upsampler.postconv.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.0.norm1.weight": [
+          12
+        ],
+        "unet.up_blocks.1.resnets.0.norm1.bias": [
+          12
+        ],
+        "unet.up_blocks.1.resnets.0.conv1.conv.weight": [
+          4,
+          12,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.0.conv1.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.up_blocks.1.resnets.0.time_emb_proj.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.norm2.weight": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.norm2.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.0.conv2.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.weight": [
+          4,
+          12,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm1.weight": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.1.norm1.bias": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.1.conv1.conv.weight": [
+          4,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.1.conv1.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.up_blocks.1.resnets.1.time_emb_proj.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm2.weight": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm2.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.1.conv2.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.weight": [
+          4,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.bias": [
+          4
+        ],
+        "unet.out.0.weight": [
+          4
+        ],
+        "unet.out.0.bias": [
+          4
+        ],
+        "unet.out.2.conv.weight": [
+          2,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.out.2.conv.bias": [
+          2
+        ]
+      },
+      "probe_forward_cfg": [
+        -0.0588602,
+        0.1858346,
+        -0.3839453,
+        0.2008045,
+        0.0367757,
+        0.2005621,
+        0.0498129,
+        0.6909731,
+        0.0114167,
+        0.3919335,
+        0.1459773,
+        0.716089,
+        -0.1977677,
+        -0.0831622,
+        0.3745626,
+        0.1838448,
+        -0.4817207,
+        0.301807,
+        -0.042578,
+        0.453846,
+        0.5959024,
+        0.1620736,
+        0.459855,
+        0.3311746
+      ]
+    },
+    "3phase_legacy": {
+      "state_dict_keys": [
+        "load_min",
+        "load_max",
+        "ref_voxel_size_um",
+        "unet.conv_in.conv.weight",
+        "unet.conv_in.conv.bias",
+        "unet.time_embed.0.weight",
+        "unet.time_embed.0.bias",
+        "unet.time_embed.2.weight",
+        "unet.time_embed.2.bias",
+        "unet.down_blocks.0.resnets.0.norm1.weight",
+        "unet.down_blocks.0.resnets.0.norm1.bias",
+        "unet.down_blocks.0.resnets.0.conv1.conv.weight",
+        "unet.down_blocks.0.resnets.0.conv1.conv.bias",
+        "unet.down_blocks.0.resnets.0.time_emb_proj.weight",
+        "unet.down_blocks.0.resnets.0.time_emb_proj.bias",
+        "unet.down_blocks.0.resnets.0.norm2.weight",
+        "unet.down_blocks.0.resnets.0.norm2.bias",
+        "unet.down_blocks.0.resnets.0.conv2.conv.weight",
+        "unet.down_blocks.0.resnets.0.conv2.conv.bias",
+        "unet.down_blocks.0.downsampler.op.conv.weight",
+        "unet.down_blocks.0.downsampler.op.conv.bias",
+        "unet.down_blocks.1.attentions.0.norm.weight",
+        "unet.down_blocks.1.attentions.0.norm.bias",
+        "unet.down_blocks.1.attentions.0.proj_in.conv.weight",
+        "unet.down_blocks.1.attentions.0.proj_in.conv.bias",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.out_proj.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.out_proj.bias",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.to_q.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.to_k.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.to_v.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.ff.linear1.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.ff.linear1.bias",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.ff.linear2.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.ff.linear2.bias",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.out_proj.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.out_proj.bias",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_q.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_k.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_v.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm1.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm1.bias",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm2.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm2.bias",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm3.weight",
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm3.bias",
+        "unet.down_blocks.1.attentions.0.proj_out.conv.weight",
+        "unet.down_blocks.1.attentions.0.proj_out.conv.bias",
+        "unet.down_blocks.1.resnets.0.norm1.weight",
+        "unet.down_blocks.1.resnets.0.norm1.bias",
+        "unet.down_blocks.1.resnets.0.conv1.conv.weight",
+        "unet.down_blocks.1.resnets.0.conv1.conv.bias",
+        "unet.down_blocks.1.resnets.0.time_emb_proj.weight",
+        "unet.down_blocks.1.resnets.0.time_emb_proj.bias",
+        "unet.down_blocks.1.resnets.0.norm2.weight",
+        "unet.down_blocks.1.resnets.0.norm2.bias",
+        "unet.down_blocks.1.resnets.0.conv2.conv.weight",
+        "unet.down_blocks.1.resnets.0.conv2.conv.bias",
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.weight",
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.bias",
+        "unet.middle_block.resnet_1.norm1.weight",
+        "unet.middle_block.resnet_1.norm1.bias",
+        "unet.middle_block.resnet_1.conv1.conv.weight",
+        "unet.middle_block.resnet_1.conv1.conv.bias",
+        "unet.middle_block.resnet_1.time_emb_proj.weight",
+        "unet.middle_block.resnet_1.time_emb_proj.bias",
+        "unet.middle_block.resnet_1.norm2.weight",
+        "unet.middle_block.resnet_1.norm2.bias",
+        "unet.middle_block.resnet_1.conv2.conv.weight",
+        "unet.middle_block.resnet_1.conv2.conv.bias",
+        "unet.middle_block.attention.norm.weight",
+        "unet.middle_block.attention.norm.bias",
+        "unet.middle_block.attention.proj_in.conv.weight",
+        "unet.middle_block.attention.proj_in.conv.bias",
+        "unet.middle_block.attention.transformer_blocks.0.attn1.out_proj.weight",
+        "unet.middle_block.attention.transformer_blocks.0.attn1.out_proj.bias",
+        "unet.middle_block.attention.transformer_blocks.0.attn1.to_q.weight",
+        "unet.middle_block.attention.transformer_blocks.0.attn1.to_k.weight",
+        "unet.middle_block.attention.transformer_blocks.0.attn1.to_v.weight",
+        "unet.middle_block.attention.transformer_blocks.0.ff.linear1.weight",
+        "unet.middle_block.attention.transformer_blocks.0.ff.linear1.bias",
+        "unet.middle_block.attention.transformer_blocks.0.ff.linear2.weight",
+        "unet.middle_block.attention.transformer_blocks.0.ff.linear2.bias",
+        "unet.middle_block.attention.transformer_blocks.0.attn2.out_proj.weight",
+        "unet.middle_block.attention.transformer_blocks.0.attn2.out_proj.bias",
+        "unet.middle_block.attention.transformer_blocks.0.attn2.to_q.weight",
+        "unet.middle_block.attention.transformer_blocks.0.attn2.to_k.weight",
+        "unet.middle_block.attention.transformer_blocks.0.attn2.to_v.weight",
+        "unet.middle_block.attention.transformer_blocks.0.norm1.weight",
+        "unet.middle_block.attention.transformer_blocks.0.norm1.bias",
+        "unet.middle_block.attention.transformer_blocks.0.norm2.weight",
+        "unet.middle_block.attention.transformer_blocks.0.norm2.bias",
+        "unet.middle_block.attention.transformer_blocks.0.norm3.weight",
+        "unet.middle_block.attention.transformer_blocks.0.norm3.bias",
+        "unet.middle_block.attention.proj_out.conv.weight",
+        "unet.middle_block.attention.proj_out.conv.bias",
+        "unet.middle_block.resnet_2.norm1.weight",
+        "unet.middle_block.resnet_2.norm1.bias",
+        "unet.middle_block.resnet_2.conv1.conv.weight",
+        "unet.middle_block.resnet_2.conv1.conv.bias",
+        "unet.middle_block.resnet_2.time_emb_proj.weight",
+        "unet.middle_block.resnet_2.time_emb_proj.bias",
+        "unet.middle_block.resnet_2.norm2.weight",
+        "unet.middle_block.resnet_2.norm2.bias",
+        "unet.middle_block.resnet_2.conv2.conv.weight",
+        "unet.middle_block.resnet_2.conv2.conv.bias",
+        "unet.up_blocks.0.attentions.0.norm.weight",
+        "unet.up_blocks.0.attentions.0.norm.bias",
+        "unet.up_blocks.0.attentions.0.proj_in.conv.weight",
+        "unet.up_blocks.0.attentions.0.proj_in.conv.bias",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.out_proj.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.out_proj.bias",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.to_q.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.to_k.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.to_v.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.ff.linear1.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.ff.linear1.bias",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.ff.linear2.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.ff.linear2.bias",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.out_proj.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.out_proj.bias",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.to_q.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.to_v.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm1.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm1.bias",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm2.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm2.bias",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm3.weight",
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm3.bias",
+        "unet.up_blocks.0.attentions.0.proj_out.conv.weight",
+        "unet.up_blocks.0.attentions.0.proj_out.conv.bias",
+        "unet.up_blocks.0.attentions.1.norm.weight",
+        "unet.up_blocks.0.attentions.1.norm.bias",
+        "unet.up_blocks.0.attentions.1.proj_in.conv.weight",
+        "unet.up_blocks.0.attentions.1.proj_in.conv.bias",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.out_proj.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.out_proj.bias",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.to_q.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.to_k.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.to_v.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.ff.linear1.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.ff.linear1.bias",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.ff.linear2.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.ff.linear2.bias",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.out_proj.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.out_proj.bias",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.to_q.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.to_k.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.to_v.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm1.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm1.bias",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm2.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm2.bias",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm3.weight",
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm3.bias",
+        "unet.up_blocks.0.attentions.1.proj_out.conv.weight",
+        "unet.up_blocks.0.attentions.1.proj_out.conv.bias",
+        "unet.up_blocks.0.resnets.0.norm1.weight",
+        "unet.up_blocks.0.resnets.0.norm1.bias",
+        "unet.up_blocks.0.resnets.0.conv1.conv.weight",
+        "unet.up_blocks.0.resnets.0.conv1.conv.bias",
+        "unet.up_blocks.0.resnets.0.time_emb_proj.weight",
+        "unet.up_blocks.0.resnets.0.time_emb_proj.bias",
+        "unet.up_blocks.0.resnets.0.norm2.weight",
+        "unet.up_blocks.0.resnets.0.norm2.bias",
+        "unet.up_blocks.0.resnets.0.conv2.conv.weight",
+        "unet.up_blocks.0.resnets.0.conv2.conv.bias",
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.weight",
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.bias",
+        "unet.up_blocks.0.resnets.1.norm1.weight",
+        "unet.up_blocks.0.resnets.1.norm1.bias",
+        "unet.up_blocks.0.resnets.1.conv1.conv.weight",
+        "unet.up_blocks.0.resnets.1.conv1.conv.bias",
+        "unet.up_blocks.0.resnets.1.time_emb_proj.weight",
+        "unet.up_blocks.0.resnets.1.time_emb_proj.bias",
+        "unet.up_blocks.0.resnets.1.norm2.weight",
+        "unet.up_blocks.0.resnets.1.norm2.bias",
+        "unet.up_blocks.0.resnets.1.conv2.conv.weight",
+        "unet.up_blocks.0.resnets.1.conv2.conv.bias",
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.weight",
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.bias",
+        "unet.up_blocks.0.upsampler.postconv.conv.weight",
+        "unet.up_blocks.0.upsampler.postconv.conv.bias",
+        "unet.up_blocks.1.resnets.0.norm1.weight",
+        "unet.up_blocks.1.resnets.0.norm1.bias",
+        "unet.up_blocks.1.resnets.0.conv1.conv.weight",
+        "unet.up_blocks.1.resnets.0.conv1.conv.bias",
+        "unet.up_blocks.1.resnets.0.time_emb_proj.weight",
+        "unet.up_blocks.1.resnets.0.time_emb_proj.bias",
+        "unet.up_blocks.1.resnets.0.norm2.weight",
+        "unet.up_blocks.1.resnets.0.norm2.bias",
+        "unet.up_blocks.1.resnets.0.conv2.conv.weight",
+        "unet.up_blocks.1.resnets.0.conv2.conv.bias",
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.weight",
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.bias",
+        "unet.up_blocks.1.resnets.1.norm1.weight",
+        "unet.up_blocks.1.resnets.1.norm1.bias",
+        "unet.up_blocks.1.resnets.1.conv1.conv.weight",
+        "unet.up_blocks.1.resnets.1.conv1.conv.bias",
+        "unet.up_blocks.1.resnets.1.time_emb_proj.weight",
+        "unet.up_blocks.1.resnets.1.time_emb_proj.bias",
+        "unet.up_blocks.1.resnets.1.norm2.weight",
+        "unet.up_blocks.1.resnets.1.norm2.bias",
+        "unet.up_blocks.1.resnets.1.conv2.conv.weight",
+        "unet.up_blocks.1.resnets.1.conv2.conv.bias",
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.weight",
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.bias",
+        "unet.out.0.weight",
+        "unet.out.0.bias",
+        "unet.out.2.conv.weight",
+        "unet.out.2.conv.bias",
+        "legacy_embedder.0.weight",
+        "legacy_embedder.0.bias",
+        "legacy_embedder.2.weight",
+        "legacy_embedder.2.bias"
+      ],
+      "state_dict_shapes": {
+        "load_min": [],
+        "load_max": [],
+        "ref_voxel_size_um": [],
+        "unet.conv_in.conv.weight": [
+          4,
+          2,
+          3,
+          3,
+          3
+        ],
+        "unet.conv_in.conv.bias": [
+          4
+        ],
+        "unet.time_embed.0.weight": [
+          16,
+          4
+        ],
+        "unet.time_embed.0.bias": [
+          16
+        ],
+        "unet.time_embed.2.weight": [
+          16,
+          16
+        ],
+        "unet.time_embed.2.bias": [
+          16
+        ],
+        "unet.down_blocks.0.resnets.0.norm1.weight": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm1.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.conv1.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.resnets.0.conv1.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.down_blocks.0.resnets.0.time_emb_proj.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm2.weight": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.norm2.bias": [
+          4
+        ],
+        "unet.down_blocks.0.resnets.0.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.resnets.0.conv2.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.0.downsampler.op.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.0.downsampler.op.conv.bias": [
+          4
+        ],
+        "unet.down_blocks.1.attentions.0.norm.weight": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.norm.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.proj_in.conv.weight": [
+          8,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.down_blocks.1.attentions.0.proj_in.conv.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.out_proj.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn1.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.ff.linear1.weight": [
+          64,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.ff.linear1.bias": [
+          64
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.ff.linear2.weight": [
+          8,
+          32
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.ff.linear2.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.out_proj.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_k.weight": [
+          8,
+          32
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_v.weight": [
+          8,
+          32
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm1.weight": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm1.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm2.weight": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm2.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm3.weight": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.transformer_blocks.0.norm3.bias": [
+          8
+        ],
+        "unet.down_blocks.1.attentions.0.proj_out.conv.weight": [
+          8,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.down_blocks.1.attentions.0.proj_out.conv.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm1.weight": [
+          4
+        ],
+        "unet.down_blocks.1.resnets.0.norm1.bias": [
+          4
+        ],
+        "unet.down_blocks.1.resnets.0.conv1.conv.weight": [
+          8,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.1.resnets.0.conv1.conv.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.down_blocks.1.resnets.0.time_emb_proj.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm2.weight": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.norm2.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.down_blocks.1.resnets.0.conv2.conv.bias": [
+          8
+        ],
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.weight": [
+          8,
+          4,
+          1,
+          1,
+          1
+        ],
+        "unet.down_blocks.1.resnets.0.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm1.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm1.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.conv1.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_1.conv1.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.middle_block.resnet_1.time_emb_proj.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm2.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_1.norm2.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_1.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_1.conv2.conv.bias": [
+          8
+        ],
+        "unet.middle_block.attention.norm.weight": [
+          8
+        ],
+        "unet.middle_block.attention.norm.bias": [
+          8
+        ],
+        "unet.middle_block.attention.proj_in.conv.weight": [
+          8,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.middle_block.attention.proj_in.conv.bias": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn1.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn1.out_proj.bias": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn1.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn1.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn1.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.ff.linear1.weight": [
+          64,
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.ff.linear1.bias": [
+          64
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.ff.linear2.weight": [
+          8,
+          32
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.ff.linear2.bias": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn2.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn2.out_proj.bias": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn2.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn2.to_k.weight": [
+          8,
+          32
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.attn2.to_v.weight": [
+          8,
+          32
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.norm1.weight": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.norm1.bias": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.norm2.weight": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.norm2.bias": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.norm3.weight": [
+          8
+        ],
+        "unet.middle_block.attention.transformer_blocks.0.norm3.bias": [
+          8
+        ],
+        "unet.middle_block.attention.proj_out.conv.weight": [
+          8,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.middle_block.attention.proj_out.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm1.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm1.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.conv1.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_2.conv1.conv.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.middle_block.resnet_2.time_emb_proj.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm2.weight": [
+          8
+        ],
+        "unet.middle_block.resnet_2.norm2.bias": [
+          8
+        ],
+        "unet.middle_block.resnet_2.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.middle_block.resnet_2.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.norm.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.norm.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.proj_in.conv.weight": [
+          8,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.attentions.0.proj_in.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.out_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn1.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.ff.linear1.weight": [
+          64,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.ff.linear1.bias": [
+          64
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.ff.linear2.weight": [
+          8,
+          32
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.ff.linear2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.out_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight": [
+          8,
+          32
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.to_v.weight": [
+          8,
+          32
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm1.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm1.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm2.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm3.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.transformer_blocks.0.norm3.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.0.proj_out.conv.weight": [
+          8,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.attentions.0.proj_out.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.norm.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.norm.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.proj_in.conv.weight": [
+          8,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.attentions.1.proj_in.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.out_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.to_k.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn1.to_v.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.ff.linear1.weight": [
+          64,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.ff.linear1.bias": [
+          64
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.ff.linear2.weight": [
+          8,
+          32
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.ff.linear2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.out_proj.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.out_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.to_q.weight": [
+          8,
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.to_k.weight": [
+          8,
+          32
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.attn2.to_v.weight": [
+          8,
+          32
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm1.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm1.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm2.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm3.weight": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.transformer_blocks.0.norm3.bias": [
+          8
+        ],
+        "unet.up_blocks.0.attentions.1.proj_out.conv.weight": [
+          8,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.attentions.1.proj_out.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm1.weight": [
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.norm1.bias": [
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.conv1.conv.weight": [
+          8,
+          16,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.0.conv1.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.up_blocks.0.resnets.0.time_emb_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm2.weight": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.norm2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.0.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.weight": [
+          8,
+          16,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.resnets.0.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm1.weight": [
+          12
+        ],
+        "unet.up_blocks.0.resnets.1.norm1.bias": [
+          12
+        ],
+        "unet.up_blocks.0.resnets.1.conv1.conv.weight": [
+          8,
+          12,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.1.conv1.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.time_emb_proj.weight": [
+          8,
+          16
+        ],
+        "unet.up_blocks.0.resnets.1.time_emb_proj.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm2.weight": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.norm2.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.conv2.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.resnets.1.conv2.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.weight": [
+          8,
+          12,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.0.resnets.1.skip_connection.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.0.upsampler.postconv.conv.weight": [
+          8,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.0.upsampler.postconv.conv.bias": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.0.norm1.weight": [
+          12
+        ],
+        "unet.up_blocks.1.resnets.0.norm1.bias": [
+          12
+        ],
+        "unet.up_blocks.1.resnets.0.conv1.conv.weight": [
+          4,
+          12,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.0.conv1.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.up_blocks.1.resnets.0.time_emb_proj.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.norm2.weight": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.norm2.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.0.conv2.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.weight": [
+          4,
+          12,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.1.resnets.0.skip_connection.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm1.weight": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.1.norm1.bias": [
+          8
+        ],
+        "unet.up_blocks.1.resnets.1.conv1.conv.weight": [
+          4,
+          8,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.1.conv1.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.time_emb_proj.weight": [
+          4,
+          16
+        ],
+        "unet.up_blocks.1.resnets.1.time_emb_proj.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm2.weight": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.norm2.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.conv2.conv.weight": [
+          4,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.up_blocks.1.resnets.1.conv2.conv.bias": [
+          4
+        ],
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.weight": [
+          4,
+          8,
+          1,
+          1,
+          1
+        ],
+        "unet.up_blocks.1.resnets.1.skip_connection.conv.bias": [
+          4
+        ],
+        "unet.out.0.weight": [
+          4
+        ],
+        "unet.out.0.bias": [
+          4
+        ],
+        "unet.out.2.conv.weight": [
+          2,
+          4,
+          3,
+          3,
+          3
+        ],
+        "unet.out.2.conv.bias": [
+          2
+        ],
+        "legacy_embedder.0.weight": [
+          32,
+          3
+        ],
+        "legacy_embedder.0.bias": [
+          32
+        ],
+        "legacy_embedder.2.weight": [
+          32,
+          32
+        ],
+        "legacy_embedder.2.bias": [
+          32
+        ]
+      },
+      "probe_forward_cfg": [
+        0.0405197,
+        -0.2842597,
+        -0.0961891,
+        -0.4817174,
+        -0.7894657,
+        -0.136882,
+        0.1774638,
+        -0.1111811,
+        0.3254934,
+        -0.2260627,
+        0.2322743,
+        0.2992572,
+        -0.230501,
+        -0.1019428,
+        -0.1557882,
+        -0.2182277,
+        -0.0273118,
+        -0.2936997,
+        -0.0618307,
+        -0.059784,
+        0.2047563,
+        0.9035243,
+        0.3645822,
+        0.1732558
+      ]
+    }
+  },
+  "pipeline": {
+    "patch_hashes": {
+      "DLS_I12__TiO2_0p012mVV": {
+        "train_patches_sha256": "ffb17fa69005bb91eaeeec06011435426a8465e7b7d038c93e021b91a0878d34",
+        "val_patches_sha256": "cc27a543b5b849013f97d6367ce9cf575972370a2da6fe2a02539e5e7a04d925",
+        "val_tall_patches_sha256": "e71cc8f462b68f3f6dde061c43054d759ad3e8244bb3f790cc74bd373ffa3dbe"
+      },
+      "DLS_I12__TiO2_0p026mVV": {
+        "train_patches_sha256": "5ee5dd76820ec58839bfd32af89b82de96cc0dec471d5a4d88f445014baa0e3b",
+        "val_patches_sha256": "89f602e9da013e44a251af9bafe6b9caa971584c81ce24b9a356a991a44be5d0",
+        "val_tall_patches_sha256": "b58dc5cf4e9390b863fcd7c00bc2a0f5889aae9540d4f7cf03146089bfc907d6"
+      },
+      "DLS_I12__TiO2_0p045mVV": {
+        "train_patches_sha256": "1150abb97c2379e8d36e5c2b45f11a165c093d7af6a4bc339fe127f2a7715f29",
+        "val_patches_sha256": "9482a9e4b9186ab7c672a1dee0cc3bfab0986f1f5d6b1c12c076c9c3e3f9e7af",
+        "val_tall_patches_sha256": "729ab2543b287ad17409f24bacd0bc420765c82fe1bdd2d59a5f8d5768e60e3f"
+      },
+      "DLS_I12__Virgin_0p010mVV": {
+        "train_patches_sha256": "b65af8112dd92b95f36bcca7f87e61c545493d22a30e5e12b5ccacb3fed63748",
+        "val_patches_sha256": "87b243666351eb9461a26e5d2525a60ae3079a2f991e6c62e0c83048a0f5dc80",
+        "val_tall_patches_sha256": "cade66dff796227a02985ff4649a00bb268777620cf368de62ebb86a5814801e"
+      },
+      "DLS_I12__Virgin_0p040mVV": {
+        "train_patches_sha256": "c44ad0953cdba60dbdc9d5cf427e1b0aaf3d14cff286cfc4a3b5ec6f924439cb",
+        "val_patches_sha256": "9d2ba3c84a9254f7c4a255a5f9bf5baaf3f713c56e5421f7780677d9dae32e80",
+        "val_tall_patches_sha256": "c0ee66419a4dd0074f3f36b76832e27b9bce52c2ea8ee050f590d56630c07cbc"
+      }
+    },
+    "generated_samples_hashes": {},
+    "manifest_summary": {
+      "DLS_I12__TiO2_0p012mVV": {
+        "material": "tio2_anode",
+        "stress_kpa": 102.0,
+        "num_phases": 3,
+        "split_mode_used": "z",
+        "clean_solid_fraction_mean": 0.138533,
+        "clean_coating_fraction_mean": 5e-05
+      },
+      "DLS_I12__TiO2_0p026mVV": {
+        "material": "tio2_anode",
+        "stress_kpa": 221.0,
+        "num_phases": 3,
+        "split_mode_used": "z",
+        "clean_solid_fraction_mean": 0.203173,
+        "clean_coating_fraction_mean": 0.000193
+      },
+      "DLS_I12__TiO2_0p045mVV": {
+        "material": "tio2_anode",
+        "stress_kpa": 382.5,
+        "num_phases": 3,
+        "split_mode_used": "z",
+        "clean_solid_fraction_mean": 0.277133,
+        "clean_coating_fraction_mean": 9.3e-05
+      },
+      "DLS_I12__Virgin_0p010mVV": {
+        "material": "virgin_carbon",
+        "stress_kpa": 85.0,
+        "num_phases": 2,
+        "split_mode_used": "z",
+        "clean_solid_fraction_mean": 0.129125,
+        "clean_coating_fraction_mean": 0.0
+      },
+      "DLS_I12__Virgin_0p040mVV": {
+        "material": "virgin_carbon",
+        "stress_kpa": 340.0,
+        "num_phases": 2,
+        "split_mode_used": "z",
+        "clean_solid_fraction_mean": 0.258749,
+        "clean_coating_fraction_mean": 0.0
+      }
+    },
+    "eval_heldout_tio2_0p026": {
+      "real_solid_fraction": 0.185546875,
+      "real_ssa_pore_coating_mc": 1.0136669009685323e-05,
+      "real_geodesic_tortuosity_z": 1.0315581423648887,
+      "methods": {
+        "noop_uncompressed": {
+          "s2_rmse": 0.019825193099677563,
+          "solid_fraction": 0.1497802734375,
+          "ssa_pore_coating_mc": 0.0
+        },
+        "affine_z_squash_pchip": {
+          "s2_rmse": 0.006753930123522878,
+          "solid_fraction": 0.196533203125,
+          "ssa_pore_coating_mc": 0.0
+        },
+        "affine_z_squash": {
+          "s2_rmse": 0.005197856808081269,
+          "solid_fraction": 0.185546875,
+          "ssa_pore_coating_mc": 0.0
+        },
+        "pillar_pore_deletion": {
+          "s2_rmse": 0.005847407504916191,
+          "solid_fraction": 0.18408203125,
+          "ssa_pore_coating_mc": 0.0
+        },
+        "porousdiff": {
+          "s2_rmse": 0.24396809190511703,
+          "solid_fraction": 0.521728515625,
+          "ssa_pore_coating_mc": 0.11091235951522443
+        }
+      }
+    },
+    "clamping_tio2_porousdiff": {
+      "optimal_load": 382.5,
+      "optimal_fom": 1.016604,
+      "optimal_load_asr": 382.5,
+      "min_asr_ohm_cm2": 0.898388
+    }
+  }
+}

@@ -33,14 +33,15 @@ if str(REPO_ROOT) not in sys.path:
 
 from porousdiff.baselines import affine_z_compress_to_target, pillar_pore_deletion_compress
 from porousdiff.data import (
+    ScanSpec,
     decode_channels_to_phases,
     default_project_root,
+    load_scan_specs,
     load_split_patches,
     load_tall_or_split_patches,
     resolve_checkpoint_path,
     resolve_material_id,
     resolve_patch_split_dir,
-    resolve_scan_load_value,
     resolve_use_stress_kpa_from_checkpoints,
 )
 from porousdiff.metrics import evaluate_multiphase_physics
@@ -55,7 +56,7 @@ from porousdiff_workflows.optimization import (
     find_optimal_clamping_pressure,
     load_openimpala_records,
 )
-from porousdiff.preprocessing import infer_material_name, parse_load_value
+from porousdiff.preprocessing import infer_material_name
 from porousdiff_workflows.transport_and_xrd import (
     compute_openimpala_volume_transport,
     has_openimpala_python,
@@ -298,56 +299,34 @@ def main() -> None:
     oi_lookup = load_openimpala_records(auto_oi_csv) if auto_oi_csv.is_file() else {}
 
     # Build state specs from manifest, --states, or sampled directories
-    state_specs: list[dict[str, object]] = []
     if args.manifest_json is not None:
         manifest = json.loads(args.manifest_json.read_text())
         all_m_scans = list(manifest.get("scans", []))
         if all_m_scans and args.patch_size == 96 and "patch_size" in all_m_scans[0]:
             args.patch_size = int(all_m_scans[0]["patch_size"])
-        for sc in all_m_scans:
-            if not args.include_repeats and bool(sc.get("is_repeat_or_secondary", False)):
-                continue
-            sc_beam = str(sc.get("beamline", "primary"))
-            if args.beamline and sc_beam != args.beamline:
-                continue
-            lv_resolved = resolve_scan_load_value(sc, use_kpa)
-            raw_sz = sc.get("strain_z")
-            state_specs.append(
-                {
-                    "state": str(sc["state"]),
-                    "material": str(sc.get("material", "virgin_carbon")),
-                    "beamline": sc_beam,
-                    "load_value": lv_resolved,
-                    "strain_z": float(raw_sz) if raw_sz is not None else None,
-                    "voxel_size_um": float(sc.get("effective_voxel_size_um", args.voxel_size_um)),
-                    "patch_dir_name": sc.get("patch_dir_name"),
-                }
-            )
+        state_specs, _, _, use_kpa = load_scan_specs(
+            manifest_json=args.manifest_json,
+            data_root=args.data_root,
+            include_repeats=args.include_repeats,
+            beamline=args.beamline or "",
+            use_stress_kpa=use_kpa,
+            default_voxel_size_um=args.voxel_size_um,
+        )
     elif args.states:
-        for item in args.states:
-            if "=" in item:
-                st, lv_s = item.split("=", 1)
-                st, lv = st.strip(), float(lv_s.strip())
-            else:
-                st = item.strip()
-                lv = parse_load_value(st)
-            state_specs.append(
-                {
-                    "state": st,
-                    "material": infer_material_name(st),
-                    "beamline": args.beamline or "primary",
-                    "load_value": lv,
-                    "strain_z": None,
-                    "voxel_size_um": args.voxel_size_um,
-                    "patch_dir_name": None,
-                }
-            )
+        state_specs, _, _, _ = load_scan_specs(
+            states=args.states,
+            beamline=args.beamline or "primary",
+            use_stress_kpa=use_kpa,
+            default_voxel_size_um=args.voxel_size_um,
+        )
     else:
         # Discover from first experiment's per_sample_physics.csv
         sample_csv = args.output_root / "results" / first_exp / "samples" / "per_sample_physics.csv"
         if not sample_csv.is_file():
             raise ValueError("Provide --manifest-json, --states, or run sample_carbon_conditional_96.py first")
         seen_st: set[str] = set()
+        state_specs = []
+        unit = "kPa" if use_kpa else "mV/V"
         with sample_csv.open("r", newline="") as f:
             for row in csv.DictReader(f):
                 st = str(row["state"])
@@ -355,18 +334,17 @@ def main() -> None:
                     continue
                 seen_st.add(st)
                 state_specs.append(
-                    {
-                        "state": st,
-                        "material": str(row.get("material", infer_material_name(st))),
-                        "beamline": "primary",
-                        "load_value": float(row["load_value"]),
-                        "strain_z": None,
-                        "voxel_size_um": float(row.get("voxel_size_um", args.voxel_size_um)),
-                        "patch_dir_name": None,
-                    }
+                    ScanSpec(
+                        state=st,
+                        material=str(row.get("material", infer_material_name(st))),
+                        beamline="primary",
+                        load_value=float(row["load_value"]),
+                        load_unit=unit,
+                        voxel_size_um=float(row.get("voxel_size_um", args.voxel_size_um)),
+                    )
                 )
 
-    state_specs.sort(key=lambda s: (str(s["material"]), float(s["load_value"])))  # type: ignore[arg-type]
+    state_specs.sort(key=lambda s: (s.material, s.load_value))
 
     # Collect per-(material, method, load) transport records
     rng = np.random.default_rng(args.seed)
@@ -385,9 +363,8 @@ def main() -> None:
         eff_root = args.data_root if args.data_root is not None else manifest_fallback_root
         assert eff_root is not None
         for sp in state_specs:
-            st = str(sp["state"])
-            mat = str(sp["material"])
-            pdir_hint = str(sp["patch_dir_name"]) if sp.get("patch_dir_name") else None
+            st = sp.state
+            mat = sp.material
             try:
                 split_dir = resolve_patch_split_dir(
                     eff_root,
@@ -395,7 +372,7 @@ def main() -> None:
                     args.patch_size,
                     args.version,
                     "val",
-                    patch_dir_name=pdir_hint,
+                    patch_dir_name=sp.patch_dir_name,
                     fallback_root=manifest_fallback_root,
                 )
                 vols = load_split_patches(split_dir, expected_shape=expected_shape)
@@ -418,13 +395,11 @@ def main() -> None:
         mat_to_real_states: dict[str, list[str]] = {}
         mat_to_exp_states: dict[tuple[str, str], list[str]] = {}
         for sp in state_specs:
-            st = str(sp["state"])
-            mat = str(sp["material"])
-            if st in real_cache:
-                mat_to_real_states.setdefault(mat, []).append(st)
+            if sp.state in real_cache:
+                mat_to_real_states.setdefault(sp.material, []).append(sp.state)
             for lbl, exp_list in exp_map.items():
-                if any((args.output_root / "results" / exp_n / "samples" / st).is_dir() for exp_n in exp_list):
-                    mat_to_exp_states.setdefault((mat, lbl), []).append(st)
+                if any((args.output_root / "results" / exp_n / "samples" / sp.state).is_dir() for exp_n in exp_list):
+                    mat_to_exp_states.setdefault((sp.material, lbl), []).append(sp.state)
 
         def _check_oi_complete(mat_k: str, meth_k: str, states_list: list[str]) -> None:
             if not states_list:
@@ -464,11 +439,11 @@ def main() -> None:
         }
 
     for sp in state_specs:
-        st = str(sp["state"])
-        mat = str(sp["material"])
-        lv = float(sp["load_value"])  # type: ignore[arg-type]
-        vox = float(sp["voxel_size_um"])  # type: ignore[arg-type]
-        sz_opt = float(sp["strain_z"]) if sp.get("strain_z") is not None else None  # type: ignore[arg-type]
+        st = sp.state
+        mat = sp.material
+        lv = sp.load_value
+        vox = sp.voxel_size_um
+        sz_opt = sp.strain_z
         mat_bucket = records_tree.setdefault(mat, {})
 
         if st in real_cache:
@@ -605,7 +580,7 @@ def main() -> None:
         )
 
         for mat, mat_bucket in records_tree.items():
-            mat_loads = sorted({float(sp["load_value"]) for sp in state_specs if str(sp["material"]) == mat})  # type: ignore[arg-type]
+            mat_loads = sorted({sp.load_value for sp in state_specs if sp.material == mat})
             if len(mat_loads) < 2:
                 continue
             mat_uses_oi = args.run_openimpala or any(
@@ -624,9 +599,7 @@ def main() -> None:
                     )
                     continue
             dense_grid = np.linspace(mat_loads[0], mat_loads[-1], args.dense_sweep_points)
-            vox_um = float(
-                next(sp["voxel_size_um"] for sp in state_specs if str(sp["material"]) == mat)  # type: ignore[arg-type]
-            )
+            vox_um = next(sp.voxel_size_um for sp in state_specs if sp.material == mat)
             mat_id = resolve_material_id(mat) if num_materials > 1 else 0
             mat_bucket["porousdiff_dense"] = _sample_dense_sweep_for_material(
                 active_model=active_model,
