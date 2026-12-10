@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from porousdiff.data import resolve_checkpoint_path
-from scripts.training.train_carbon_conditional_96 import compute_lr_multiplier
+from porousdiff.training import compute_lr_multiplier
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -116,7 +116,7 @@ def test_step_budget_sample_val_safetensors_and_throughput_summary(tmp_path: Pat
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "training" / "train_carbon_conditional_96.py"),
+            str(REPO_ROOT / "scripts" / "train.py"),
             "--experiment",
             exp,
             "--data-root",
@@ -196,7 +196,7 @@ def test_mid_epoch_sigusr1_preemption_and_step_exact_resume(tmp_path: Path) -> N
     base_cmd = [
         sys.executable,
         "-u",
-        str(REPO_ROOT / "scripts" / "training" / "train_carbon_conditional_96.py"),
+        str(REPO_ROOT / "scripts" / "train.py"),
         "--experiment",
         exp,
         "--data-root",

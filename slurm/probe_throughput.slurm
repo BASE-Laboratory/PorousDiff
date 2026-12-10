@@ -50,7 +50,7 @@ fi
 echo "Started 20-minute GH200 Throughput & Memory Probe: $(date -u)"
 nvidia-smi
 
-python -u scripts/training/train_carbon_conditional_96.py \
+python -u scripts/train.py \
     --experiment "$EXPERIMENT" \
     --version "$VERSION" \
     "${DATA_ARGS[@]}" \

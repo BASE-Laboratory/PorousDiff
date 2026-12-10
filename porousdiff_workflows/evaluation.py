@@ -1168,8 +1168,7 @@ def summarize_interior_loo_reports(
     for st, r_path in heldout_to_report_json.items():
         p = Path(r_path)
         if not p.is_file():
-            alt = p.with_name("evaluation_report.json")
-            p = alt if alt.is_file() else p.with_name("beamtime_multiplier_report.json")
+            p = p.with_name("evaluation_report.json")
         if not p.is_file():
             continue
         rep = json.loads(p.read_text())
@@ -1393,9 +1392,9 @@ def _save_evaluation_comparison_figure(
 def run_evaluation_from_args(
     args: argparse.Namespace,
     *,
-    default_subdir: str = "beamtime_benchmark",
-    report_filename: str = "beamtime_multiplier_report.json",
-    figure_stem: str = "beamtime_multiplier_comparison",
+    default_subdir: str = "evaluation",
+    report_filename: str = "evaluation_report.json",
+    figure_stem: str = "evaluation_comparison",
 ) -> dict[str, object]:
     """Compare PorousDiff samples against real XCT validation patches and morphological baselines."""
     exp_map = parse_experiment_specs(args.experiments)

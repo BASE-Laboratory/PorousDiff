@@ -24,11 +24,11 @@ from porousdiff.metrics import (
     specific_surface_area,
 )
 from porousdiff.models import ContinuousLoadConditionedUNet, build_noise_scheduler
-from porousdiff_workflows.optimization import (
+from porousdiff_workflows.clamping import (
     compute_transport_and_fom_record,
     find_optimal_clamping_pressure,
 )
-from porousdiff_workflows.transport_and_xrd import (
+from porousdiff_workflows.transport import (
     compute_openimpala_volume_transport,
     has_openimpala_python,
     run_openimpala_rev_convergence,
@@ -197,7 +197,7 @@ def test_openimpala_transport_constriction_factor_and_rev_study(tmp_path: Path) 
 
 
 def test_end_to_end_run_openimpala_cli_and_newman_asr(tmp_path: Path) -> None:
-    """Verify evaluate_beamtime_multiplier.py --run-openimpala feeds optimize_clamping_pressure.py."""
+    """Verify scripts/evaluate.py --run-openimpala feeds scripts/clamping_sweep.py."""
     data_root = tmp_path / "data"
     out_root = tmp_path / "out"
     exp_name = "oi_cli_exp"
@@ -288,7 +288,7 @@ def test_end_to_end_run_openimpala_cli_and_newman_asr(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts" / "evaluate.py"),
             "--experiments",
             f"porousdiff={exp_name}",
             "--data-root",
@@ -314,9 +314,9 @@ def test_end_to_end_run_openimpala_cli_and_newman_asr(tmp_path: Path) -> None:
         env=_subprocess_env(),
     )
 
-    bench_dir = out_root / "results" / exp_name / "beamtime_benchmark"
+    bench_dir = out_root / "results" / exp_name / "evaluation"
     assert (bench_dir / "openimpala_transport_parity.csv").is_file()
-    report = json.loads((bench_dir / "beamtime_multiplier_report.json").read_text())
+    report = json.loads((bench_dir / "evaluation_report.json").read_text())
     assert "distribution_distances" in report["tio2_mid"]["methods"]["porousdiff"]
     assert "lagrangian_slab" in report["tio2_mid"]["methods"]
     assert "lagrangian_slab_diagnostics" in report["tio2_mid"]
@@ -324,7 +324,7 @@ def test_end_to_end_run_openimpala_cli_and_newman_asr(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "optimize_clamping_pressure.py"),
+            str(REPO_ROOT / "scripts" / "clamping_sweep.py"),
             "--experiments",
             f"porousdiff={exp_name}",
             "--data-root",
@@ -423,7 +423,7 @@ def test_lagrangian_slab_virtual_compression_and_cli(tmp_path: Path) -> None:
     assert math.isfinite(float(fid["paired_xy_column_corr"]))
     assert fid["is_near_identity_copy"] is False
 
-    # End-to-end CLI check of virtual_compress_scan.py --mode lagrangian_slab
+    # End-to-end CLI check of scripts/compress_scan.py --mode lagrangian_slab
     ckpt_dir = tmp_path / "checkpoints" / "lag_exp"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     ckpt_path = ckpt_dir / "best_val.pth"
@@ -458,7 +458,7 @@ def test_lagrangian_slab_virtual_compression_and_cli(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "virtual_compress_scan.py"),
+            str(REPO_ROOT / "scripts" / "compress_scan.py"),
             "--input",
             str(in_npy),
             "--experiment",
@@ -489,8 +489,8 @@ def test_lagrangian_slab_virtual_compression_and_cli(tmp_path: Path) -> None:
     assert vc_summary["lagrangian_slab_diagnostics"]["200"]["compressed_depth"] == 18.0
 
 
-def test_redteam_zero_heldout_porosity_leakage_in_lagrangian_slab(tmp_path: Path) -> None:
-    """Prove lagrangian_slab on held-out loads is strictly invariant to held-out real_cache solid_fraction."""
+def test_zero_heldout_porosity_leakage_in_lagrangian_slab(tmp_path: Path) -> None:
+    """Prove lagrangian_slab on held-out loads is invariant to held-out real_cache solid_fraction."""
     patch_sz = 12
     version = "v_noleak"
     exp_name = "noleak_exp"
@@ -572,7 +572,7 @@ def test_redteam_zero_heldout_porosity_leakage_in_lagrangian_slab(tmp_path: Path
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts" / "evaluate.py"),
             "--experiments",
             f"porousdiff={exp_name}",
             "--data-root",
@@ -599,7 +599,7 @@ def test_redteam_zero_heldout_porosity_leakage_in_lagrangian_slab(tmp_path: Path
         env=_subprocess_env(),
     )
 
-    # Run 2: mutate held-out v_mid real XCT to massive solid fraction (0.75!)
+    # Run 2: mutate held-out v_mid real XCT to massive solid fraction (0.75)
     mid_dense = np.ones((1, patch_sz, patch_sz, patch_sz), dtype=np.uint8)
     mid_dense[:, :, :3, :] = 0
     np.save(mid_dir / "patches.npy", mid_dense)
@@ -607,7 +607,7 @@ def test_redteam_zero_heldout_porosity_leakage_in_lagrangian_slab(tmp_path: Path
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts" / "evaluation" / "evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts" / "evaluate.py"),
             "--experiments",
             f"porousdiff={exp_name}",
             "--data-root",
@@ -634,10 +634,9 @@ def test_redteam_zero_heldout_porosity_leakage_in_lagrangian_slab(tmp_path: Path
         env=_subprocess_env(),
     )
 
-    rep_a = json.loads((bench_a / "beamtime_multiplier_report.json").read_text())["v_mid"]
-    rep_b = json.loads((bench_b / "beamtime_multiplier_report.json").read_text())["v_mid"]
+    rep_a = json.loads((bench_a / "evaluation_report.json").read_text())["v_mid"]
+    rep_b = json.loads((bench_b / "evaluation_report.json").read_text())["v_mid"]
 
-    # Oracle baseline changes drastically when held-out real scan changes, whereas lagrangian_slab is 100% invariant!
     assert rep_a["methods"]["affine_z_squash"]["uses_heldout_oracle_porosity"] is True
     assert rep_a["methods"]["lagrangian_slab"]["uses_heldout_oracle_porosity"] is False
     assert rep_a["lagrangian_slab_diagnostics"]["target_source"] == "non_heldout_interp"
@@ -649,10 +648,10 @@ def test_redteam_zero_heldout_porosity_leakage_in_lagrangian_slab(tmp_path: Path
     assert abs(sf_aff_b - sf_aff_a) > 0.30
 
 
-def test_redteam_per_realization_openimpala_bootstrap_and_static_asr(tmp_path: Path) -> None:
+def test_per_realization_openimpala_bootstrap_and_static_asr(tmp_path: Path) -> None:
     """Verify load_openimpala_records preserves per-patch variance and static-cell Newman ASR has zero pump penalty."""
     import csv
-    from porousdiff_workflows.optimization import NEWMAN_REGIMES, load_openimpala_records
+    from porousdiff_workflows.clamping import NEWMAN_REGIMES, load_openimpala_records
 
     # 1. Static Swagelok/coin/pouch primary regimes have zero convective pumping penalty
     for reg_key in ("kinetics_limited", "balanced", "mass_transport_limited"):
@@ -713,15 +712,13 @@ def test_redteam_per_realization_openimpala_bootstrap_and_static_asr(tmp_path: P
         ]
     opt_res = find_optimal_clamping_pressure(recs_by_load, n_bootstrap=120, seed=11)
     ci_lo, ci_hi = opt_res["newman_asr"]["optimal_load_asr_ci95"]
-    # Because identical phys_metrics were passed across the 3 patches at each load, any nonzero CI width
-    # comes PURELY from preserving per-realization OpenImpala PDE variance!
     assert ci_hi > ci_lo
 
 
-def test_redteam_load_only_cfg_physics_loss_and_bundle_audit(tmp_path: Path) -> None:
-    """Verify factored load_only CFG, cond_mask-gated uncoated-safe physics loss, and Gate 0 bundle audit."""
+def test_load_only_cfg_physics_loss_and_bundle_audit(tmp_path: Path) -> None:
+    """Verify factored load_only CFG, cond_mask-gated uncoated-safe physics loss, and dataset check."""
     from porousdiff.losses import PhysicsInformedDiffusionLoss
-    from scripts.evaluation.audit_bundle_readiness import audit_manifest_bundle
+    from porousdiff_workflows.evaluation import audit_manifest_bundle
 
     # 1. Factored load_only CFG: zero dead grads, load-invariant at mask=0, material-distinct at mask=0
     torch.manual_seed(4)

@@ -1132,9 +1132,7 @@ def run_clamping_sweep_from_args(args: argparse.Namespace) -> dict[str, dict[str
     if args.openimpala_csv is not None:
         auto_oi_csv = args.openimpala_csv
     else:
-        cand_eval = args.output_root / "results" / first_exp / "evaluation" / "openimpala_transport_parity.csv"
-        cand_legacy = args.output_root / "results" / first_exp / "beamtime_benchmark" / "openimpala_transport_parity.csv"
-        auto_oi_csv = cand_eval if cand_eval.is_file() else cand_legacy
+        auto_oi_csv = args.output_root / "results" / first_exp / "evaluation" / "openimpala_transport_parity.csv"
     oi_lookup = load_openimpala_records(auto_oi_csv) if auto_oi_csv.is_file() else {}
 
     state_specs, use_kpa = _resolve_clamping_state_specs(args, first_exp, use_kpa)

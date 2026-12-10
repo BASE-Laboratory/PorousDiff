@@ -115,7 +115,7 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/preprocessing/prepare_local_drive_bundle.py"),
+            str(REPO_ROOT / "scripts/prepare_dataset.py"),
             "--drive-root",
             str(raw_root),
             "--output-dir",
@@ -164,7 +164,7 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
     exp = "e2e_cond_32"
     train_cmd_base = [
         sys.executable,
-        str(REPO_ROOT / "scripts/training/train_carbon_conditional_96.py"),
+        str(REPO_ROOT / "scripts/train.py"),
         "--experiment",
         exp,
         "--data-root",
@@ -209,7 +209,7 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/evaluation/sample_carbon_conditional_96.py"),
+            str(REPO_ROOT / "scripts/sample.py"),
             "--experiment",
             exp,
             "--output-root",
@@ -244,7 +244,7 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/evaluation/evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts/evaluate.py"),
             "--experiments",
             exp,
             "--data-root",
@@ -268,9 +268,7 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
         check=True,
     )
 
-    report_files = list(eval_out_dir.glob("*_report.json"))
-    assert len(report_files) == 1
-    phys_report = json.loads(report_files[0].read_text())
+    phys_report = json.loads((eval_out_dir / "evaluation_report.json").read_text())
     assert set(phys_report.keys()) == set(all_state_names)
     assert phys_report[heldout_state]["is_heldout"] is True
     assert phys_report[all_state_names[0]]["is_heldout"] is False
@@ -278,7 +276,7 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
     assert (eval_out_dir / "openimpala_real" / heldout_state / "real_val_001.tif").is_file()
 
 
-def test_prepare_local_drive_bundle_cli_and_zip(tmp_path: Path) -> None:
+def test_prepare_dataset_cli_and_zip(tmp_path: Path) -> None:
     import zipfile
 
     drive_root = tmp_path / "dry_samples"
@@ -306,7 +304,7 @@ def test_prepare_local_drive_bundle_cli_and_zip(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/preprocessing/prepare_local_drive_bundle.py"),
+            str(REPO_ROOT / "scripts/prepare_dataset.py"),
             "--drive-root",
             str(drive_root),
             "--output-dir",

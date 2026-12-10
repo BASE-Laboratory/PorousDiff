@@ -7,21 +7,18 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from porousdiff.data import (
-    ScanSpec,
-    default_project_root,
-    load_scan_specs,
-    parse_state_entries,
-)
+from porousdiff.data import default_project_root
 from porousdiff.training import (
     DEFAULT_CARBON_STATES,
     atomic_torch_save,
     compute_lr_multiplier,
     evaluate_sample_validation_score,
+    load_manifest_specs,
+    parse_states_arg,
     run_training_from_args,
     validate_resume_config,
 )
@@ -37,32 +34,6 @@ __all__ = [
     "parse_states_arg",
     "validate_resume_config",
 ]
-
-
-def parse_states_arg(entries: list[str] | None, states_json: Path | None) -> dict[str, float]:
-    """Parse `--states` or `--states-json` into `{state: load_value}`."""
-    return parse_state_entries(entries, states_json=states_json, default_states=DEFAULT_CARBON_STATES)
-
-
-def load_manifest_specs(
-    manifest_path: Path,
-    data_root: Path,
-    include_states: set[str] | None = None,
-    exclude_states: set[str] | None = None,
-    include_repeats: bool = False,
-    use_stress_kpa: bool = False,
-) -> tuple[list[ScanSpec], int, float]:
-    """Load training `ScanSpec` entries from `bundle_manifest.json`."""
-    specs, max_phases, ref_vox, _ = load_scan_specs(
-        manifest_json=manifest_path,
-        data_root=data_root,
-        include_states=include_states,
-        exclude_states=exclude_states,
-        include_repeats=include_repeats,
-        use_stress_kpa=use_stress_kpa,
-        min_scans=2,
-    )
-    return specs, max_phases, ref_vox
 
 
 def build_train_parser() -> argparse.ArgumentParser:

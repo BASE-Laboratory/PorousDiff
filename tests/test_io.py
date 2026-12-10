@@ -12,7 +12,7 @@ import pytest
 
 from porousdiff import export_volume_ome_zarr, load_volume_array, to_basecoat_volume
 from porousdiff.metrics import CAUCHY_CROFTON_3D_FACTOR, evaluate_multiphase_physics
-from porousdiff_workflows.transport_and_xrd import (
+from porousdiff_workflows.transport import (
     compute_openimpala_volume_transport,
     run_openimpala_python_suite,
 )

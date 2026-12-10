@@ -48,7 +48,7 @@ nvidia-smi
 REV_ARGS=()
 if [ "${RUN_REV_STUDY:-0}" = "1" ]; then
     REV_ARGS+=(--tiled-shape "${TILED_SHAPE:-96,192,192}")
-    if python -c "import openimpala" >/dev/null 2>&1; then
+    if python -u scripts/evaluate.py --check-openimpala >/dev/null 2>&1; then
         REV_ARGS+=(--run-rev-study)
     else
         echo "Warning: openimpala not installed in $VENV_DIR; generating tiled slab without --run-rev-study."
@@ -65,7 +65,7 @@ else
     STATE_SOURCE_EVAL_ARGS+=(--states "${EVAL_STATES_ARR[@]}")
 fi
 
-python -u scripts/evaluation/sample_carbon_conditional_96.py \
+python -u scripts/sample.py \
     --experiment "$EXPERIMENT" \
     --sampler "${SAMPLER:-ddim}" \
     --steps "${STEPS:-100}" \
@@ -82,7 +82,7 @@ if [ "${#HELDOUT_ARR[@]}" -gt 0 ]; then
     HELDOUT_ARGS+=(--heldout-states "${HELDOUT_ARR[@]}")
 fi
 
-python -u scripts/evaluation/evaluate_beamtime_multiplier.py \
+python -u scripts/evaluate.py \
     --experiments "$EXPERIMENT" \
     --version "$VERSION" \
     --patch-size "${PATCH_SIZE:-96}" \

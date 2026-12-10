@@ -220,7 +220,7 @@ def test_end_to_end_beamtime_multiplier_cli(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/preprocessing/prepare_local_drive_bundle.py"),
+            str(REPO_ROOT / "scripts/prepare_dataset.py"),
             "--drive-root",
             str(drive_root),
             "--output-dir",
@@ -247,7 +247,7 @@ def test_end_to_end_beamtime_multiplier_cli(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/preprocessing/prepare_local_drive_bundle.py"),
+            str(REPO_ROOT / "scripts/prepare_dataset.py"),
             "--drive-root",
             str(drive_root),
             "--output-dir",
@@ -285,12 +285,12 @@ def test_end_to_end_beamtime_multiplier_cli(tmp_path: Path) -> None:
     manifest_path = bundle_dir / "bundle_manifest.json"
     assert manifest_path.is_file()
 
-    # 3. Train Few-Shot Beamtime Multiplier holding out intermediate `tio2_anode_0p028mVV`
+    # 3. Train Few-Shot model holding out intermediate `tio2_anode_0p028mVV`
     exp = "bm_fewshot_24"
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/training/train_carbon_conditional_96.py"),
+            str(REPO_ROOT / "scripts/train.py"),
             "--experiment",
             exp,
             "--data-root",
@@ -336,7 +336,7 @@ def test_end_to_end_beamtime_multiplier_cli(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/evaluation/sample_carbon_conditional_96.py"),
+            str(REPO_ROOT / "scripts/sample.py"),
             "--experiment",
             exp,
             "--output-root",
@@ -359,11 +359,11 @@ def test_end_to_end_beamtime_multiplier_cli(tmp_path: Path) -> None:
         check=True,
     )
 
-    # 5. Benchmark PorousDiff vs Affine Z-Squash & Pillar Pore-Deletion Baselines
+    # 5. Evaluate PorousDiff vs morphological baselines
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/evaluation/evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts/evaluate.py"),
             "--experiments",
             f"porousdiff_fewshot={exp}",
             "--data-root",
@@ -383,20 +383,20 @@ def test_end_to_end_beamtime_multiplier_cli(tmp_path: Path) -> None:
         check=True,
     )
 
-    bm_dir = out_root / "results" / exp / "beamtime_benchmark"
-    bm_report = json.loads((bm_dir / "beamtime_multiplier_report.json").read_text())
-    assert bm_report["tio2_anode_0p028mVV"]["is_heldout"] is True
-    assert set(bm_report["tio2_anode_0p028mVV"]["methods"].keys()) == {
+    eval_dir = out_root / "results" / exp / "evaluation"
+    eval_report = json.loads((eval_dir / "evaluation_report.json").read_text())
+    assert eval_report["tio2_anode_0p028mVV"]["is_heldout"] is True
+    assert set(eval_report["tio2_anode_0p028mVV"]["methods"].keys()) == {
         "noop_uncompressed",
         "affine_z_squash_pchip",
         "affine_z_squash",
         "pillar_pore_deletion",
         "porousdiff_fewshot",
     }
-    assert (bm_dir / "baseline_vs_porousdiff_table.csv").is_file()
-    assert (bm_dir / "beamtime_multiplier_comparison.png").is_file()
-    assert (bm_dir / "openimpala_suite" / "openimpala_jobs.json").is_file()
-    assert (bm_dir / "openimpala_suite" / "run_openimpala_batch.sh").is_file()
+    assert (eval_dir / "baseline_vs_porousdiff_table.csv").is_file()
+    assert (eval_dir / "evaluation_comparison.png").is_file()
+    assert (eval_dir / "openimpala_suite" / "openimpala_jobs.json").is_file()
+    assert (eval_dir / "openimpala_suite" / "run_openimpala_batch.sh").is_file()
 
 
 def _write_synthetic_multiphase_stack(
@@ -434,8 +434,6 @@ def test_nested_discovery_group_calibration_append_and_resume(tmp_path: Path) ->
     diad_root = tmp_path / "diad_drive"
     bundle_dir = tmp_path / "unified_bundle"
 
-    # Nested folders with identical leaf names (`Op001mVV`) under `TiO2/` and `CuHCF/`,
-    # plus high-load `TiO2/Op045mVV` containing a bright solid metal plunger in bottom 30% of Z!
     _write_synthetic_multiphase_stack(
         i12_root / "TiO2_Anode" / "Op001mVV",
         n_slices=52,
@@ -453,7 +451,6 @@ def test_nested_discovery_group_calibration_append_and_resume(tmp_path: Path) ->
         coating_prob=0.11,
         rng=rng,
     )
-    # Contaminate Z >= 36 (`3N/4 = 39`) of high-load scan with a saturated 62,000-count plunger
     import tifffile
 
     for z_idx in range(36, 52):
@@ -471,7 +468,7 @@ def test_nested_discovery_group_calibration_append_and_resume(tmp_path: Path) ->
 
     base_cmd = [
         sys.executable,
-        str(REPO_ROOT / "scripts/preprocessing/prepare_local_drive_bundle.py"),
+        str(REPO_ROOT / "scripts/prepare_dataset.py"),
         "--output-dir",
         str(bundle_dir),
         "--version",
@@ -518,15 +515,13 @@ def test_nested_discovery_group_calibration_append_and_resume(tmp_path: Path) ->
     assert "DLS_I12__tio2_anode__Op045mVV" in scans_by_state
     assert "DLS_I12__cuhcf_cathode__Op001mVV" in scans_by_state
 
-    # Both TiO2 loads MUST share the exact same delta_coating calibrated on Op001mVV (not plunger!)
     t_low = scans_by_state["DLS_I12__tio2_anode__Op001mVV"]
     t_high = scans_by_state["DLS_I12__tio2_anode__Op045mVV"]
     assert t_low["delta_coating"] == t_high["delta_coating"]
     assert 9_000.0 < float(t_high["delta_coating"]) < 19_000.0
     assert float(t_low["strain_z"]) == 0.0
-    assert float(t_high["strain_z"]) > 0.15  # Plunger slices gated out -> positive axial compression strain
+    assert float(t_high["strain_z"]) > 0.15
 
-    # Test --resume (should reuse existing patches instantaneously)
     res_proc = subprocess.run(
         base_cmd
         + [
@@ -546,7 +541,6 @@ def test_nested_discovery_group_calibration_append_and_resume(tmp_path: Path) ->
     )
     assert "Resuming: reusing existing patches" in res_proc.stdout
 
-    # Test --append from a second beamline (K11 DIAD) with Newton load (`50N` on `10 mm` punch) + --auto-calibrate-carbon
     _write_synthetic_multiphase_stack(
         diad_root / "TiO2" / "scan_50N",
         n_slices=52,
@@ -576,7 +570,6 @@ def test_nested_discovery_group_calibration_append_and_resume(tmp_path: Path) ->
     merged_states = {sc["state"]: sc for sc in m2["scans"]}
     assert len(merged_states) == 4
     diad_sc = merged_states["DLS_K11_DIAD__tio2_anode__scan_50N"]
-    # 50 N over pi * (5 mm)^2 = 636.62 kPa
     assert np.isclose(float(diad_sc["stress_kpa"]), 50.0 / (np.pi * (0.005**2)) * 1e-3, rtol=1e-3)
     assert np.isclose(float(diad_sc["effective_voxel_size_um"]), 0.54)
 
@@ -584,10 +577,8 @@ def test_nested_discovery_group_calibration_append_and_resume(tmp_path: Path) ->
 def test_openimpala_suite_and_diad_xrd_correlation(tmp_path: Path) -> None:
     """Verify OpenImpala output ingestion CLI and K11 DIAD XRD correlation analysis."""
     from porousdiff.metrics import export_openimpala_tiff
-    from porousdiff_workflows.transport_and_xrd import (
-        correlate_xrd_with_microstructure,
-        generate_openimpala_job_suite,
-    )
+    from porousdiff_workflows.transport import generate_openimpala_job_suite
+    from porousdiff_workflows.xrd import correlate_xrd_with_microstructure
 
     vol = np.zeros((16, 16, 16), dtype=np.uint8)
     vol[:, 4:10, 4:10] = 1
@@ -619,9 +610,8 @@ def test_openimpala_suite_and_diad_xrd_correlation(tmp_path: Path) -> None:
         ],
         suite_dir=suite_dir,
     )
-    assert info["num_jobs"] == 6  # 2 methods * 3 phases (pore_ionic, carbon_electronic, coating_active)
+    assert info["num_jobs"] == 6
 
-    # Write mock OpenImpala solver outputs (both JSON and key=value log formats)
     jobs = json.loads((suite_dir / "openimpala_jobs.json").read_text())["jobs"]
     Path(jobs[0]["output_json"]).write_text(
         json.dumps({"d_eff_z": 0.42, "tau_z": 1.65, "volume_fraction": 0.70})
@@ -633,7 +623,7 @@ def test_openimpala_suite_and_diad_xrd_correlation(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/evaluation/evaluate_beamtime_multiplier.py"),
+            str(REPO_ROOT / "scripts/evaluate.py"),
             "--parse-openimpala-dir",
             str(suite_dir),
         ],

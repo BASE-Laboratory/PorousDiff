@@ -40,7 +40,7 @@ VERSION="${VERSION:-carbon_calibrated_v1}"
 echo "Started: $(date -u)"
 nvidia-smi
 
-exec python -u scripts/training/train_carbon_conditional_96.py \
+exec python -u scripts/train.py \
     --experiment carbon_conditional_96_smoke \
     --version "$VERSION" \
     --states "${STATES_ARR[@]}" \
