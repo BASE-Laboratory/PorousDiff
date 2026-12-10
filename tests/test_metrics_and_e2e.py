@@ -111,17 +111,17 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
     res_root = tmp_path / "results"
     states = _stage_mini_xct_datasets(raw_root)
 
-    # 1. Segment all 3 compression states consistently
+    # 1. Prepare 32^3 Z-stratified patch bundle and bundle_manifest.json directly from raw XCT stacks
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/preprocessing/segment_carbon_xct.py"),
+            str(REPO_ROOT / "scripts/preprocessing/prepare_local_drive_bundle.py"),
+            "--drive-root",
+            str(raw_root),
+            "--output-dir",
+            str(proc_root),
             "--datasets",
             *states,
-            "--data-root",
-            str(raw_root),
-            "--output-root",
-            str(proc_root),
             "--version",
             "e2e_v1",
             "--delta-threshold",
@@ -130,6 +130,16 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
             "16",
             "--roi-radius-fraction",
             "0.82",
+            "--patch-size",
+            "32",
+            "--spatial-bin",
+            "1",
+            "--stride-xy",
+            "12",
+            "--stride-z",
+            "8",
+            "--max-patches",
+            "20",
             "--min-interval-length",
             "32",
             "--seam-margin",
@@ -138,44 +148,19 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
         check=True,
     )
 
-    mean_sfs = []
-    for st in states:
-        seg_dir = proc_root / f"{st}_binary_corrected_e2e_v1"
-        valid_meta = json.loads((seg_dir / "valid_slices.json").read_text())
-        assert valid_meta["valid_slice_count"] >= 96
-        report = json.loads((seg_dir / "segmentation_report.json").read_text())
-        mean_sfs.append(report["clean_solid_fraction_mean"])
+    manifest_path = proc_root / "bundle_manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    scans_by_load = sorted(manifest["scans"], key=lambda s: float(s["load_mv_per_v"]))
+    assert len(scans_by_load) == 3
+    mean_sfs = [float(s["clean_solid_fraction_mean"]) for s in scans_by_load]
     assert mean_sfs[0] < mean_sfs[1] < mean_sfs[2]
+    for s in scans_by_load:
+        assert int(s["slices_valid_clean"]) >= 96
 
-    # 2. Extract 32^3 Z-stratified patches with buffered train/val split
-    subprocess.run(
-        [
-            sys.executable,
-            str(REPO_ROOT / "scripts/preprocessing/extract_carbon_3d_patches.py"),
-            "--datasets",
-            *states,
-            "--data-root",
-            str(proc_root),
-            "--output-root",
-            str(proc_root),
-            "--version",
-            "e2e_v1",
-            "--patch-size",
-            "32",
-            "--stride-xy",
-            "12",
-            "--stride-z",
-            "8",
-            "--max-patches",
-            "20",
-            "--roi-radius-fraction",
-            "0.82",
-            "--no-individual-npy",
-        ],
-        check=True,
-    )
+    heldout_state = str(scans_by_load[1]["state"])
+    all_state_names = [str(s["state"]) for s in scans_by_load]
 
-    # 3. Train on outer loads ONLY (0.008 and 0.053), holding out intermediate 0.028 mV/V!
+    # 2. Train on outer loads ONLY (0.008 and 0.053), holding out intermediate 0.028 mV/V
     exp = "e2e_cond_32"
     train_cmd_base = [
         sys.executable,
@@ -188,9 +173,10 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
         str(res_root),
         "--version",
         "e2e_v1",
-        "--states",
-        "0p008mVV=0.008",
-        "0p053mVV=0.053",
+        "--manifest-json",
+        str(manifest_path),
+        "--exclude-states",
+        heldout_state,
         "--patch-size",
         "32",
         "--channels",
@@ -219,7 +205,7 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
     assert len(losses_lines) == 3  # header + 2 epochs
     assert (res_root / "checkpoints" / exp / "best_val.pth").is_file()
 
-    # 4. Sample all 3 loads (including UNSEEN interpolated 0.028 mV/V) + continuous sweep + OpenImpala TIFF
+    # 3. Sample all 3 loads (including UNSEEN interpolated 0.028 mV/V) + continuous sweep + OpenImpala TIFF
     subprocess.run(
         [
             sys.executable,
@@ -228,6 +214,8 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
             exp,
             "--output-root",
             str(res_root),
+            "--manifest-json",
+            str(manifest_path),
             "--sampler",
             "ddim",
             "--steps",
@@ -238,10 +226,6 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
             "2",
             "--batch-size",
             "2",
-            "--eval-states",
-            "0p008mVV=0.008",
-            "0p028mVV=0.028",
-            "0p053mVV=0.053",
             "--sweep-loads",
             "0.008,0.028,0.053",
             "--export-openimpala",
@@ -251,46 +235,47 @@ def test_end_to_end_cli_pipeline_with_heldout_load_interpolation(tmp_path: Path)
     )
 
     exp_res_dir = res_root / "results" / exp
-    assert (exp_res_dir / "samples" / "0p028mVV" / "openimpala" / "sample_001.tif").is_file()
+    assert (exp_res_dir / "samples" / heldout_state / "openimpala" / "sample_001.tif").is_file()
     assert (exp_res_dir / "samples" / "continuous_sweep" / "sweep_0p0280mVV.npy").is_file()
     assert (exp_res_dir / "figures" / "compression_sweep_orthoviews.png").is_file()
 
-    # 5. Run full physics evaluation comparing real vs generated across seen & held-out loads
+    # 4. Run evaluation comparing real vs generated and baselines across seen & held-out loads
+    eval_out_dir = exp_res_dir / "evaluation_out"
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/evaluation/evaluate_carbon_physics.py"),
-            "--experiment",
+            str(REPO_ROOT / "scripts/evaluation/evaluate_beamtime_multiplier.py"),
+            "--experiments",
             exp,
             "--data-root",
             str(proc_root),
             "--output-root",
             str(res_root),
+            "--out-dir",
+            str(eval_out_dir),
+            "--manifest-json",
+            str(manifest_path),
             "--version",
             "e2e_v1",
             "--patch-size",
             "32",
-            "--states",
-            "0p008mVV=0.008",
-            "0p028mVV=0.028",
-            "0p053mVV=0.053",
             "--heldout-states",
-            "0p028mVV",
+            heldout_state,
             "--export-real-openimpala",
-            "--num-openimpala",
+            "--max-openimpala-per-method",
             "2",
         ],
         check=True,
     )
 
-    eval_dir = exp_res_dir / "physics_validation"
-    phys_report = json.loads((eval_dir / "physics_validation_report.json").read_text())
-    assert set(phys_report.keys()) == {"0p008mVV", "0p028mVV", "0p053mVV"}
-    assert phys_report["0p028mVV"]["is_heldout_interpolation"] is True
-    assert phys_report["0p008mVV"]["is_heldout_interpolation"] is False
-    assert (eval_dir / "physics_compression_curves.png").is_file()
-    assert (eval_dir / "s2_correlation_comparison.png").is_file()
-    assert (eval_dir / "openimpala_real" / "0p028mVV" / "real_val_001.tif").is_file()
+    report_files = list(eval_out_dir.glob("*_report.json"))
+    assert len(report_files) == 1
+    phys_report = json.loads(report_files[0].read_text())
+    assert set(phys_report.keys()) == set(all_state_names)
+    assert phys_report[heldout_state]["is_heldout"] is True
+    assert phys_report[all_state_names[0]]["is_heldout"] is False
+    assert (eval_out_dir / "orthoslices" / f"orthoslices_{heldout_state}.png").is_file()
+    assert (eval_out_dir / "openimpala_real" / heldout_state / "real_val_001.tif").is_file()
 
 
 def test_prepare_local_drive_bundle_cli_and_zip(tmp_path: Path) -> None:

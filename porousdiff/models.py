@@ -259,11 +259,122 @@ class MultiModalConditionEmbedder(nn.Module):
         return mask * fused + (1.0 - mask) * null_emb
 
 
+def _validate_conditioned_unet_args(
+    *,
+    load_min: float,
+    load_max: float,
+    conditioning_mode: str,
+    fourier_max_period: float,
+    num_phases: int,
+    num_materials: int,
+    ref_voxel_size_um: float,
+    cfg_mode: str,
+) -> None:
+    if load_max <= load_min:
+        raise ValueError("load_max must be strictly greater than load_min")
+    if conditioning_mode not in ("multiscale_fourier", "smooth_mlp", "legacy_crossattn"):
+        raise ValueError(
+            f"Unknown conditioning_mode {conditioning_mode!r}; "
+            "choose 'multiscale_fourier', 'smooth_mlp', or 'legacy_crossattn'"
+        )
+    if fourier_max_period <= 0.0:
+        raise ValueError("fourier_max_period must be positive")
+    if num_phases not in (2, 3):
+        raise ValueError(f"num_phases must be 2 or 3, got {num_phases}")
+    if num_materials < 1:
+        raise ValueError(f"num_materials must be >= 1, got {num_materials}")
+    if ref_voxel_size_um <= 0:
+        raise ValueError("ref_voxel_size_um must be positive")
+    if cfg_mode not in ("all", "load_only"):
+        raise ValueError(f"cfg_mode must be 'all' or 'load_only', got {cfg_mode!r}")
+
+
+def _build_unet_kwargs(
+    *,
+    channels: Sequence[int],
+    attention_levels: Sequence[bool],
+    num_res_blocks: int,
+    norm_num_groups: int,
+    data_channels: int,
+    conditioning_mode: str,
+    is_multimodal: bool,
+    use_ordinal_material_channel: bool,
+    use_z_coord_channel: bool,
+    use_flash_attention: bool,
+) -> dict[str, object]:
+    unet_params = inspect.signature(DiffusionModelUNet.__init__).parameters
+    z_extra = 1 if use_z_coord_channel else 0
+    if conditioning_mode in ("multiscale_fourier", "smooth_mlp"):
+        base_aux = (4 if use_ordinal_material_channel else 3) if is_multimodal else 2
+        unet_kwargs: dict[str, object] = {
+            "spatial_dims": 3,
+            "in_channels": data_channels + base_aux + z_extra,
+            "out_channels": data_channels,
+            "attention_levels": tuple(attention_levels),
+            "num_res_blocks": num_res_blocks,
+            "norm_num_groups": norm_num_groups,
+            "with_conditioning": False,
+            "num_class_embeds": 1,
+        }
+    else:
+        unet_kwargs = {
+            "spatial_dims": 3,
+            "in_channels": data_channels + z_extra,
+            "out_channels": data_channels,
+            "attention_levels": tuple(attention_levels),
+            "num_res_blocks": num_res_blocks,
+            "norm_num_groups": norm_num_groups,
+            "with_conditioning": True,
+            "cross_attention_dim": 32,
+        }
+
+    if "channels" in unet_params:
+        unet_kwargs["channels"] = tuple(channels)
+    else:
+        unet_kwargs["num_channels"] = tuple(channels)
+
+    if use_flash_attention and "use_flash_attention" in unet_params:
+        unet_kwargs["use_flash_attention"] = True
+    return unet_kwargs
+
+
+def _expand_scalar_channel(values: torch.Tensor, ref: torch.Tensor) -> torch.Tensor:
+    b, _, d, h, w = ref.shape
+    return values.to(dtype=ref.dtype).view(b, 1, 1, 1, 1).expand(b, 1, d, h, w)
+
+
+def _build_spatial_cond_input(
+    *,
+    x: torch.Tensor,
+    cond_norm: torch.Tensor,
+    mask: torch.Tensor,
+    z_extra_list: list[torch.Tensor],
+    is_multimodal: bool,
+    log_vox: torch.Tensor | None = None,
+    mat_norm: torch.Tensor | None = None,
+    ctx_mask: torch.Tensor | None = None,
+    use_ordinal_material_channel: bool = False,
+) -> torch.Tensor:
+    if not is_multimodal:
+        cond_vol = _expand_scalar_channel(cond_norm * mask, x)
+        mask_vol = _expand_scalar_channel(mask, x)
+        return torch.cat([x, cond_vol, mask_vol, *z_extra_list], dim=1)
+
+    assert log_vox is not None and mat_norm is not None and ctx_mask is not None
+    c_load = _expand_scalar_channel(cond_norm * mask, x)
+    c_vox = _expand_scalar_channel(log_vox * ctx_mask, x)
+    c_msk = _expand_scalar_channel(mask, x)
+    if use_ordinal_material_channel:
+        c_mat = _expand_scalar_channel(mat_norm * ctx_mask, x)
+        return torch.cat([x, c_load, c_mat, c_vox, c_msk, *z_extra_list], dim=1)
+    return torch.cat([x, c_load, c_vox, c_msk, *z_extra_list], dim=1)
+
+
 class ContinuousLoadConditionedUNet(nn.Module):
     """3D Diffusion UNet conditioned on continuous compression load, electrode material,
     and physical voxel resolution across 2-phase (`1 ch`) or 3-phase (`2 ch`) microstructures.
 
-    Defaults (`num_phases=2, num_materials=1, fourier_max_period=1.0`) enforce smooth
+    Defaults (`num_phases=2, num_materials=1, fourier_max_period=1.5`) enforce smooth
     low-frequency load interpolation across sparse compression series while preserving
     checkpoint compatibility via `fourier_max_period` and `conditioning_mode` (`'multiscale_fourier'`,
     `'smooth_mlp'`, or `'legacy_crossattn'`). Optional `use_z_coord_channel=True` supplies a
@@ -289,23 +400,16 @@ class ContinuousLoadConditionedUNet(nn.Module):
         cfg_mode: str = "all",
     ) -> None:
         super().__init__()
-        if load_max <= load_min:
-            raise ValueError("load_max must be strictly greater than load_min")
-        if conditioning_mode not in ("multiscale_fourier", "smooth_mlp", "legacy_crossattn"):
-            raise ValueError(
-                f"Unknown conditioning_mode {conditioning_mode!r}; "
-                "choose 'multiscale_fourier', 'smooth_mlp', or 'legacy_crossattn'"
-            )
-        if fourier_max_period <= 0.0:
-            raise ValueError("fourier_max_period must be positive")
-        if num_phases not in (2, 3):
-            raise ValueError(f"num_phases must be 2 or 3, got {num_phases}")
-        if num_materials < 1:
-            raise ValueError(f"num_materials must be >= 1, got {num_materials}")
-        if ref_voxel_size_um <= 0:
-            raise ValueError("ref_voxel_size_um must be positive")
-        if cfg_mode not in ("all", "load_only"):
-            raise ValueError(f"cfg_mode must be 'all' or 'load_only', got {cfg_mode!r}")
+        _validate_conditioned_unet_args(
+            load_min=load_min,
+            load_max=load_max,
+            conditioning_mode=conditioning_mode,
+            fourier_max_period=fourier_max_period,
+            num_phases=num_phases,
+            num_materials=num_materials,
+            ref_voxel_size_um=ref_voxel_size_um,
+            cfg_mode=cfg_mode,
+        )
 
         self.conditioning_mode = conditioning_mode
         self.fourier_max_period = float(fourier_max_period)
@@ -317,41 +421,18 @@ class ContinuousLoadConditionedUNet(nn.Module):
         self.use_z_coord_channel = bool(use_z_coord_channel)
         self.cfg_mode = cfg_mode
 
-        unet_params = inspect.signature(DiffusionModelUNet.__init__).parameters
-        z_extra = 1 if self.use_z_coord_channel else 0
-        if conditioning_mode in ("multiscale_fourier", "smooth_mlp"):
-            base_aux = (4 if self.use_ordinal_material_channel else 3) if self.is_multimodal else 2
-            aux_channels = base_aux + z_extra
-            unet_kwargs: dict[str, object] = {
-                "spatial_dims": 3,
-                "in_channels": self.data_channels + aux_channels,
-                "out_channels": self.data_channels,
-                "attention_levels": tuple(attention_levels),
-                "num_res_blocks": num_res_blocks,
-                "norm_num_groups": norm_num_groups,
-                "with_conditioning": False,
-                "num_class_embeds": 1,
-            }
-        else:
-            unet_kwargs = {
-                "spatial_dims": 3,
-                "in_channels": self.data_channels + z_extra,
-                "out_channels": self.data_channels,
-                "attention_levels": tuple(attention_levels),
-                "num_res_blocks": num_res_blocks,
-                "norm_num_groups": norm_num_groups,
-                "with_conditioning": True,
-                "cross_attention_dim": 32,
-            }
-
-        if "channels" in unet_params:
-            unet_kwargs["channels"] = tuple(channels)
-        else:
-            unet_kwargs["num_channels"] = tuple(channels)
-
-        if use_flash_attention and "use_flash_attention" in unet_params:
-            unet_kwargs["use_flash_attention"] = True
-
+        unet_kwargs = _build_unet_kwargs(
+            channels=channels,
+            attention_levels=attention_levels,
+            num_res_blocks=num_res_blocks,
+            norm_num_groups=norm_num_groups,
+            data_channels=self.data_channels,
+            conditioning_mode=conditioning_mode,
+            is_multimodal=self.is_multimodal,
+            use_ordinal_material_channel=self.use_ordinal_material_channel,
+            use_z_coord_channel=self.use_z_coord_channel,
+            use_flash_attention=use_flash_attention,
+        )
         self.unet = DiffusionModelUNet(**unet_kwargs)
         base_ch = int(channels[0])
         time_embed_dim = base_ch * 4
@@ -433,27 +514,34 @@ class ContinuousLoadConditionedUNet(nn.Module):
                 unet_x = torch.cat([x, *z_extra_list], dim=1) if z_extra_list else x
                 return self.unet(x=unet_x, timesteps=timesteps, context=ctx)
 
-            masked_cond = (cond_norm * mask).to(dtype=x.dtype)
-            mask_ch = mask.to(dtype=x.dtype)
-            cond_vol = masked_cond.view(b, 1, 1, 1, 1).expand(b, 1, d, h, w)
-            mask_vol = mask_ch.view(b, 1, 1, 1, 1).expand(b, 1, d, h, w)
-            unet_in = torch.cat([x, cond_vol, mask_vol, *z_extra_list], dim=1)
+            unet_in = _build_spatial_cond_input(
+                x=x,
+                cond_norm=cond_norm,
+                mask=mask,
+                z_extra_list=z_extra_list,
+                is_multimodal=False,
+            )
             packed_labels = torch.stack([cond_norm, mask], dim=-1)
             return self.unet(x=unet_in, timesteps=timesteps, class_labels=packed_labels)
 
-        if material_ids is None:
-            mats = torch.zeros(b, device=x.device, dtype=torch.long)
-        else:
-            mats = material_ids.view(b).to(device=x.device, dtype=torch.long)
-
-        if voxel_sizes is None:
-            vox = self.ref_voxel_size_um.expand(b).to(device=x.device, dtype=torch.float32)
-        else:
-            vox = voxel_sizes.view(b).to(device=x.device, dtype=torch.float32)
+        mats = (
+            torch.zeros(b, device=x.device, dtype=torch.long)
+            if material_ids is None
+            else material_ids.view(b).to(device=x.device, dtype=torch.long)
+        )
+        vox = (
+            self.ref_voxel_size_um.expand(b).to(device=x.device, dtype=torch.float32)
+            if voxel_sizes is None
+            else voxel_sizes.view(b).to(device=x.device, dtype=torch.float32)
+        )
         log_vox = self.normalize_voxel_size(vox)
 
         mat_span = max(1, self.num_materials - 1)
-        mat_norm = 2.0 * (mats.float() / float(mat_span)) - 1.0 if self.num_materials > 1 else torch.zeros_like(cond_norm)
+        mat_norm = (
+            2.0 * (mats.float() / float(mat_span)) - 1.0
+            if self.num_materials > 1
+            else torch.zeros_like(cond_norm)
+        )
 
         ctx_mask = torch.ones_like(mask) if self.cfg_mode == "load_only" else mask
         if self.conditioning_mode == "legacy_crossattn":
@@ -463,15 +551,17 @@ class ContinuousLoadConditionedUNet(nn.Module):
             unet_x = torch.cat([x, *z_extra_list], dim=1) if z_extra_list else x
             return self.unet(x=unet_x, timesteps=timesteps, context=ctx)
 
-        c_load = (cond_norm * mask).to(dtype=x.dtype).view(b, 1, 1, 1, 1).expand(b, 1, d, h, w)
-        c_vox = (log_vox * ctx_mask).to(dtype=x.dtype).view(b, 1, 1, 1, 1).expand(b, 1, d, h, w)
-        c_msk = mask.to(dtype=x.dtype).view(b, 1, 1, 1, 1).expand(b, 1, d, h, w)
-        if self.use_ordinal_material_channel:
-            c_mat = (mat_norm * ctx_mask).to(dtype=x.dtype).view(b, 1, 1, 1, 1).expand(b, 1, d, h, w)
-            unet_in = torch.cat([x, c_load, c_mat, c_vox, c_msk, *z_extra_list], dim=1)
-        else:
-            unet_in = torch.cat([x, c_load, c_vox, c_msk, *z_extra_list], dim=1)
-
+        unet_in = _build_spatial_cond_input(
+            x=x,
+            cond_norm=cond_norm,
+            mask=mask,
+            z_extra_list=z_extra_list,
+            is_multimodal=True,
+            log_vox=log_vox,
+            mat_norm=mat_norm,
+            ctx_mask=ctx_mask,
+            use_ordinal_material_channel=self.use_ordinal_material_channel,
+        )
         packed_mm = torch.stack([cond_norm, mats.float(), log_vox, mask], dim=-1)
         return self.unet(x=unet_in, timesteps=timesteps, class_labels=packed_mm)
 
@@ -557,10 +647,30 @@ class EMAModel:
             "shadow_state_dict": self.shadow_model.state_dict(),
         }
 
-    def load_state_dict(self, state: dict[str, object]) -> None:
-        self.decay = float(state["decay"])  # type: ignore[arg-type]
-        self.num_updates = int(state["num_updates"])  # type: ignore[arg-type]
-        self.shadow_model.load_state_dict(state["shadow_state_dict"])  # type: ignore[arg-type]
+    def load_state_dict(self, state: Mapping[str, object]) -> None:
+        self.decay = _as_float(state["decay"])
+        self.num_updates = _as_int(state["num_updates"])
+        sd = state["shadow_state_dict"]
+        assert isinstance(sd, Mapping)
+        self.shadow_model.load_state_dict(dict(sd))
+
+
+def _as_float(val: object, default: float = 0.0) -> float:
+    if isinstance(val, (int, float)):
+        return float(val)
+    if isinstance(val, str):
+        return float(val)
+    return default
+
+
+def _as_int(val: object, default: int = 0) -> int:
+    if isinstance(val, bool):
+        return int(val)
+    if isinstance(val, (int, float)):
+        return int(val)
+    if isinstance(val, str):
+        return int(val)
+    return default
 
 
 def infer_use_ordinal_material_channel(saved_payload: Mapping[str, object]) -> bool:
@@ -569,7 +679,7 @@ def infer_use_ordinal_material_channel(saved_payload: Mapping[str, object]) -> b
     if isinstance(cfg, Mapping) and "use_ordinal_material_channel" in cfg:
         return bool(cfg["use_ordinal_material_channel"])
 
-    num_phases = int(cfg.get("num_phases", 2)) if isinstance(cfg, Mapping) else 2  # type: ignore[arg-type]
+    num_phases = _as_int(cfg.get("num_phases", 2), 2) if isinstance(cfg, Mapping) else 2
     z_extra = 1 if (isinstance(cfg, Mapping) and bool(cfg.get("use_z_coord_channel", False))) else 0
     data_ch = 1 if num_phases == 2 else 2
     model_sd = saved_payload.get("model", {})
@@ -618,10 +728,7 @@ def load_checkpoint_payload(
     if ckpt_path.suffix.lower() == ".safetensors":
         tensors: dict[str, torch.Tensor] = {}
         dev_str = str(map_location) if not isinstance(map_location, str) else map_location
-        if dev_str.startswith("cuda"):
-            dev_target = dev_str
-        else:
-            dev_target = "cpu"
+        dev_target = dev_str if dev_str.startswith("cuda") else "cpu"
         with safe_open(str(ckpt_path), framework="pt", device=dev_target) as handle:
             meta = handle.metadata() or {}
             for key in handle.keys():
@@ -646,43 +753,50 @@ def build_trained_unet_from_payload(
     prefer_ema: bool = True,
     use_flash_attention: bool | None = None,
 ) -> tuple[ContinuousLoadConditionedUNet, str]:
-    """Instantiate `ContinuousLoadConditionedUNet` from checkpoint config and load EMA or raw weights.
-
-    Preserves legacy `fourier_max_period=16.0` for pre-`v0.5.3` checkpoints that did not record
-    `fourier_max_period`, while using the saved `fourier_max_period` (default `1.0`) on new runs.
-    """
-    cfg = saved_payload["config"]  # type: ignore[index]
+    """Instantiate `ContinuousLoadConditionedUNet` from checkpoint config and load EMA or raw weights."""
+    cfg = saved_payload["config"]
     assert isinstance(cfg, Mapping)
+    raw_channels = cfg["channels"]
+    raw_attn = cfg["attention_levels"]
+    assert isinstance(raw_channels, Sequence) and isinstance(raw_attn, Sequence)
+    channels = [int(c) for c in raw_channels]
+    attn_levels = [bool(a) for a in raw_attn]
     flash = (device.type == "cuda") if use_flash_attention is None else bool(use_flash_attention)
     model = ContinuousLoadConditionedUNet(
-        channels=cfg["channels"],  # type: ignore[arg-type]
-        attention_levels=cfg["attention_levels"],  # type: ignore[arg-type]
-        num_res_blocks=int(cfg["num_res_blocks"]),  # type: ignore[arg-type]
-        norm_num_groups=int(cfg["norm_groups"]),  # type: ignore[arg-type]
-        load_min=float(cfg["load_min"]),  # type: ignore[arg-type]
-        load_max=float(cfg["load_max"]),  # type: ignore[arg-type]
+        channels=channels,
+        attention_levels=attn_levels,
+        num_res_blocks=_as_int(cfg["num_res_blocks"], 2),
+        norm_num_groups=_as_int(cfg["norm_groups"], 16),
+        load_min=_as_float(cfg["load_min"]),
+        load_max=_as_float(cfg["load_max"]),
         use_flash_attention=flash,
         conditioning_mode=str(cfg.get("conditioning_mode", "multiscale_fourier")),
-        fourier_max_period=float(cfg.get("fourier_max_period", 16.0)),  # type: ignore[arg-type]
-        num_phases=int(cfg.get("num_phases", 2)),  # type: ignore[arg-type]
-        num_materials=int(cfg.get("num_materials", 1)),  # type: ignore[arg-type]
-        ref_voxel_size_um=float(cfg.get("ref_voxel_size_um", 1.0)),  # type: ignore[arg-type]
+        fourier_max_period=_as_float(cfg.get("fourier_max_period", 16.0), 16.0),
+        num_phases=_as_int(cfg.get("num_phases", 2), 2),
+        num_materials=_as_int(cfg.get("num_materials", 1), 1),
+        ref_voxel_size_um=_as_float(cfg.get("ref_voxel_size_um", 1.0), 1.0),
         use_ordinal_material_channel=infer_use_ordinal_material_channel(saved_payload),
         use_z_coord_channel=bool(cfg.get("use_z_coord_channel", False)),
         cfg_mode=str(cfg.get("cfg_mode", "all")),
     ).to(device)
 
     if "safetensors_state_dict" in saved_payload:
-        model.load_state_dict(saved_payload["safetensors_state_dict"])  # type: ignore[arg-type]
+        st_sd = saved_payload["safetensors_state_dict"]
+        assert isinstance(st_sd, Mapping)
+        model.load_state_dict(dict(st_sd))
         ws = str(saved_payload.get("weight_source", "EMA"))
         return model.eval(), ws
 
     if prefer_ema and "ema" in saved_payload:
+        ema_sd = saved_payload["ema"]
+        assert isinstance(ema_sd, Mapping)
         ema = EMAModel(model)
-        ema.load_state_dict(saved_payload["ema"])  # type: ignore[arg-type]
+        ema.load_state_dict(ema_sd)
         return ema.shadow_model.to(device).eval(), "EMA"
 
-    model.load_state_dict(saved_payload["model"])  # type: ignore[arg-type]
+    raw_sd = saved_payload["model"]
+    assert isinstance(raw_sd, Mapping)
+    model.load_state_dict(dict(raw_sd))
     return model.eval(), "raw"
 
 

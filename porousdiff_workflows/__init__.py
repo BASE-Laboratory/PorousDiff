@@ -1,35 +1,75 @@
-"""Layer 4 coupled evaluation workflows: PorousDiff + basecoat v0.3.0 + OpenImpala v5.2.0 + K11 DIAD XRD."""
+"""Coupled evaluation workflows: PorousDiff + basecoat v0.3.0 + OpenImpala v5.2.0 + K11 DIAD XRD."""
 
-from porousdiff_workflows.optimization import (
+from porousdiff_workflows.clamping import (
     NEWMAN_REGIMES,
+    SIMPLEX_WEIGHT_GRID,
     compute_transport_and_fom_record,
     evaluate_newman_asr_curve,
+    find_optimal_clamping_pressure,
     load_openimpala_lookup,
     load_openimpala_records,
+    parse_experiment_specs,
+    run_clamping_sweep_from_args,
+    sample_dense_clamping_sweep,
 )
-from porousdiff_workflows.transport_and_xrd import (
+from porousdiff_workflows.evaluation import (
+    audit_manifest_bundle,
+    evaluate_gate1_verdict,
+    evaluate_tiled_vs_tall_reference,
+    generate_batch,
+    resolve_campaign_arms,
+    run_evaluation_from_args,
+    run_sampling_from_args,
+    run_virtual_compression_from_args,
+    save_orthoslice_comparison_panel,
+    save_orthoview_figure,
+    save_sweep_panel,
+    select_best_gate1_guidance,
+    summarize_interior_loo_reports,
+)
+from porousdiff_workflows.transport import (
     compute_openimpala_volume_transport,
-    correlate_xrd_with_microstructure,
     generate_openimpala_job_suite,
     has_openimpala_python,
+    parse_and_plot_openimpala_suite,
     parse_openimpala_results,
     run_openimpala_python_suite,
     run_openimpala_rev_convergence,
     write_openimpala_ini,
 )
+from porousdiff_workflows.xrd import correlate_xrd_with_microstructure
 
 __all__ = [
     "NEWMAN_REGIMES",
+    "SIMPLEX_WEIGHT_GRID",
+    "audit_manifest_bundle",
     "compute_openimpala_volume_transport",
     "compute_transport_and_fom_record",
     "correlate_xrd_with_microstructure",
+    "evaluate_gate1_verdict",
     "evaluate_newman_asr_curve",
+    "evaluate_tiled_vs_tall_reference",
+    "find_optimal_clamping_pressure",
+    "generate_batch",
     "generate_openimpala_job_suite",
     "has_openimpala_python",
     "load_openimpala_lookup",
     "load_openimpala_records",
+    "parse_and_plot_openimpala_suite",
+    "parse_experiment_specs",
     "parse_openimpala_results",
+    "resolve_campaign_arms",
+    "run_clamping_sweep_from_args",
+    "run_evaluation_from_args",
     "run_openimpala_python_suite",
     "run_openimpala_rev_convergence",
+    "run_sampling_from_args",
+    "run_virtual_compression_from_args",
+    "sample_dense_clamping_sweep",
+    "save_orthoslice_comparison_panel",
+    "save_orthoview_figure",
+    "save_sweep_panel",
+    "select_best_gate1_guidance",
+    "summarize_interior_loo_reports",
     "write_openimpala_ini",
 ]

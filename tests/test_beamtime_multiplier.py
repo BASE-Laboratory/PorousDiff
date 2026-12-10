@@ -633,8 +633,8 @@ def test_openimpala_suite_and_diad_xrd_correlation(tmp_path: Path) -> None:
     subprocess.run(
         [
             sys.executable,
-            str(REPO_ROOT / "scripts/evaluation/parse_openimpala_suite.py"),
-            "--suite-dir",
+            str(REPO_ROOT / "scripts/evaluation/evaluate_beamtime_multiplier.py"),
+            "--parse-openimpala-dir",
             str(suite_dir),
         ],
         check=True,

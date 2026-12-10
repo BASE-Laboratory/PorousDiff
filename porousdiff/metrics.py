@@ -417,73 +417,40 @@ def _count_tpb_edges_along_axis(vol: np.ndarray, axis: int) -> int:
     return int(np.count_nonzero(has0 & has1 & has2))
 
 
-def multiphase_interfacial_metrics(
-    volume: np.ndarray,
-    voxel_size: float = 1.0,
-    solid_connectivity: int = 6,
+def _count_pairwise_phase_faces(vol: np.ndarray, phase_a: int, phase_b: int, area_norm: float) -> float:
+    total = 0
+    for sl1, sl2 in (
+        (vol[1:, :, :], vol[:-1, :, :]),
+        (vol[:, 1:, :], vol[:, :-1, :]),
+        (vol[:, :, 1:], vol[:, :, :-1]),
+    ):
+        total += int(
+            np.count_nonzero(((sl1 == phase_a) & (sl2 == phase_b)) | ((sl1 == phase_b) & (sl2 == phase_a)))
+        )
+    return float(total) / area_norm
+
+
+def _compute_wired_coating_fraction(
+    vol: np.ndarray, solid_mask: np.ndarray, total_coat: int, conn: int
+) -> float:
+    if total_coat == 0:
+        return 0.0
+    st_el = _build_3d_connectivity_struct(conn)
+    solid_lbl, _ = label(solid_mask, structure=st_el)
+    boundary_ids = (set(np.unique(solid_lbl[0, :, :])) | set(np.unique(solid_lbl[-1, :, :]))) - {0}
+    if not boundary_ids:
+        return 0.0
+    wired_mask = np.isin(solid_lbl, list(boundary_ids)) & (vol == 2)
+    return float(np.count_nonzero(wired_mask) / total_coat)
+
+
+def _compute_pinch_and_coordination(
+    vol: np.ndarray,
+    solid_mask: np.ndarray,
+    total_coat: int,
+    solid_frac: float,
+    area_norm: float,
 ) -> dict[str, float]:
-    """Compute 3-phase coated-electrode electrochemical descriptors (`0=pore, 1=carbon, 2=coating`).
-
-    Returns:
-      - `carbon_fraction`, `coating_fraction`, `coating_to_carbon_ratio`
-      - `ssa_pore_coating`, `ssa_pore_coating_cc`, `ssa_pore_coating_mc`: Electrochemically Active Surface Area (`1/voxel_size`)
-      - `ssa_pore_carbon`, `ssa_pore_carbon_cc`, `ssa_pore_carbon_mc`: Bare carbon-electrolyte surface area (`1/voxel_size`)
-      - `ssa_carbon_coating`, `ssa_carbon_coating_cc`, `ssa_carbon_coating_mc`: Collector/coating contact area (`1/voxel_size`)
-      - `tpb_density`: Triple-Phase Boundary length per unit volume (`1/voxel_size^2`)
-      - `wired_coating_fraction`, `wired_coating_fraction_6`, `wired_coating_fraction_26`: Active coating electrically wired to Z boundaries
-      - `specific_z_pinch_excess`: Z-contact probability divided by `solid_fraction^2`
-    """
-    if voxel_size <= 0:
-        raise ValueError("voxel_size must be positive")
-    if solid_connectivity not in (6, 26):
-        raise ValueError(f"solid_connectivity must be 6 or 26, got {solid_connectivity}")
-    vol = np.asarray(volume, dtype=np.uint8)
-    if vol.ndim != 3:
-        raise ValueError(f"Expected 3D volume (Z, Y, X), got shape {vol.shape}")
-
-    n_voxels = float(vol.size)
-    area_norm = n_voxels * voxel_size
-    carbon_frac = float((vol == 1).mean())
-    coat_frac = float((vol == 2).mean())
-    solid_frac = carbon_frac + coat_frac
-
-    def _pair_faces(a: int, b: int) -> float:
-        total = 0
-        for sl1, sl2 in (
-            (vol[1:, :, :], vol[:-1, :, :]),
-            (vol[:, 1:, :], vol[:, :-1, :]),
-            (vol[:, :, 1:], vol[:, :, :-1]),
-        ):
-            total += int(np.count_nonzero(((sl1 == a) & (sl2 == b)) | ((sl1 == b) & (sl2 == a))))
-        return float(total) / area_norm
-
-    tpb_edges = (
-        _count_tpb_edges_along_axis(vol, 0)
-        + _count_tpb_edges_along_axis(vol, 1)
-        + _count_tpb_edges_along_axis(vol, 2)
-    )
-    tpb_density = float(tpb_edges) / (n_voxels * (voxel_size**2))
-
-    # Electrical percolation of active coating via solid backbone (phase >= 1) to Z=0 or Z=D-1
-    total_coat = int(np.count_nonzero(vol == 2))
-    solid_mask = vol >= 1
-
-    def _wired_fraction_for(conn: int) -> float:
-        if total_coat == 0:
-            return 0.0
-        st_el = _build_3d_connectivity_struct(conn)
-        solid_lbl, _ = label(solid_mask, structure=st_el)
-        boundary_ids = (set(np.unique(solid_lbl[0, :, :])) | set(np.unique(solid_lbl[-1, :, :]))) - {0}
-        if not boundary_ids:
-            return 0.0
-        wired_mask = np.isin(solid_lbl, list(boundary_ids)) & (vol == 2)
-        return float(np.count_nonzero(wired_mask) / total_coat)
-
-    wired_frac_6 = _wired_fraction_for(6)
-    wired_frac_26 = _wired_fraction_for(26)
-    wired_frac = wired_frac_6 if solid_connectivity == 6 else wired_frac_26
-
-    # 3D compressive pinch-point & solid contact coordination (links to K11 DIAD XRD microstrain)
     z_solid_faces = int(np.count_nonzero(solid_mask[1:, :, :] & solid_mask[:-1, :, :]))
     z_pinch_density = float(z_solid_faces) / area_norm
     n_z_pairs = max(1, (vol.shape[0] - 1) * vol.shape[1] * vol.shape[2])
@@ -512,18 +479,64 @@ def multiphase_interfacial_metrics(
         )
         mean_coat_coord = float(coord6[vol == 2].mean())
 
-    ssa_pc = _pair_faces(0, 2)
-    ssa_pcarb = _pair_faces(0, 1)
-    ssa_cc = _pair_faces(1, 2)
+    return {
+        "z_pinch_contact_density": z_pinch_density,
+        "specific_z_pinch_excess": specific_z_pinch_excess,
+        "coating_pinch_fraction": coat_pinch_frac,
+        "mean_coating_coordination": mean_coat_coord,
+    }
 
-    # Exact 3-phase marching-cubes interfacial partition via phase-boundary inclusion-exclusion:
-    # A_0 = A_01 + A_02, A_1 = A_01 + A_12, A_2 = A_02 + A_12
+
+def _compute_3phase_marching_cubes_ssa(
+    vol: np.ndarray, total_coat: int, voxel_size: float
+) -> tuple[float, float, float]:
     a0_mc = marching_cubes_surface_area(vol == 0, voxel_size=voxel_size)
     a1_mc = marching_cubes_surface_area(vol == 1, voxel_size=voxel_size)
     a2_mc = marching_cubes_surface_area(vol == 2, voxel_size=voxel_size) if total_coat > 0 else 0.0
     ssa_pc_mc = max(0.0, 0.5 * (a0_mc + a2_mc - a1_mc)) if total_coat > 0 else 0.0
     ssa_pcarb_mc = max(0.0, 0.5 * (a0_mc + a1_mc - a2_mc))
     ssa_cc_mc = max(0.0, 0.5 * (a1_mc + a2_mc - a0_mc)) if total_coat > 0 else 0.0
+    return ssa_pc_mc, ssa_pcarb_mc, ssa_cc_mc
+
+
+def multiphase_interfacial_metrics(
+    volume: np.ndarray,
+    voxel_size: float = 1.0,
+    solid_connectivity: int = 6,
+) -> dict[str, float]:
+    """Compute 3-phase coated-electrode electrochemical descriptors (`0=pore, 1=carbon, 2=coating`)."""
+    if voxel_size <= 0:
+        raise ValueError("voxel_size must be positive")
+    if solid_connectivity not in (6, 26):
+        raise ValueError(f"solid_connectivity must be 6 or 26, got {solid_connectivity}")
+    vol = np.asarray(volume, dtype=np.uint8)
+    if vol.ndim != 3:
+        raise ValueError(f"Expected 3D volume (Z, Y, X), got shape {vol.shape}")
+
+    n_voxels = float(vol.size)
+    area_norm = n_voxels * voxel_size
+    carbon_frac = float((vol == 1).mean())
+    coat_frac = float((vol == 2).mean())
+    solid_frac = carbon_frac + coat_frac
+
+    tpb_edges = (
+        _count_tpb_edges_along_axis(vol, 0)
+        + _count_tpb_edges_along_axis(vol, 1)
+        + _count_tpb_edges_along_axis(vol, 2)
+    )
+    tpb_density = float(tpb_edges) / (n_voxels * (voxel_size**2))
+
+    total_coat = int(np.count_nonzero(vol == 2))
+    solid_mask = vol >= 1
+    wired_frac_6 = _compute_wired_coating_fraction(vol, solid_mask, total_coat, 6)
+    wired_frac_26 = _compute_wired_coating_fraction(vol, solid_mask, total_coat, 26)
+    wired_frac = wired_frac_6 if solid_connectivity == 6 else wired_frac_26
+    pinch_info = _compute_pinch_and_coordination(vol, solid_mask, total_coat, solid_frac, area_norm)
+
+    ssa_pc = _count_pairwise_phase_faces(vol, 0, 2, area_norm)
+    ssa_pcarb = _count_pairwise_phase_faces(vol, 0, 1, area_norm)
+    ssa_cc = _count_pairwise_phase_faces(vol, 1, 2, area_norm)
+    ssa_pc_mc, ssa_pcarb_mc, ssa_cc_mc = _compute_3phase_marching_cubes_ssa(vol, total_coat, voxel_size)
 
     return {
         "carbon_fraction": carbon_frac,
@@ -542,10 +555,7 @@ def multiphase_interfacial_metrics(
         "wired_coating_fraction": wired_frac,
         "wired_coating_fraction_6": wired_frac_6,
         "wired_coating_fraction_26": wired_frac_26,
-        "z_pinch_contact_density": z_pinch_density,
-        "specific_z_pinch_excess": specific_z_pinch_excess,
-        "coating_pinch_fraction": coat_pinch_frac,
-        "mean_coating_coordination": mean_coat_coord,
+        **pinch_info,
     }
 
 
