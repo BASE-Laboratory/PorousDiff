@@ -111,7 +111,7 @@ def _chord_lengths_1d(lines_2d: np.ndarray, phase_val: int) -> np.ndarray:
     assert np.array_equal(starts_r, ends_r)
     chords = (ends_c - starts_c).astype(np.float32)
 
-    # Prefer strictly interior (uncensored) chords if enough exist, else keep all chords
+    # Prefer interior (uncensored) chords if at least 16 exist, else keep all chords
     interior = (starts_c > 0) & (ends_c < length)
     if np.count_nonzero(interior) >= 16:
         return chords[interior]

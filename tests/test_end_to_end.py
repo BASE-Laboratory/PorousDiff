@@ -187,7 +187,7 @@ def test_multiphase_electrochemical_metrics(tmp_path: Path) -> None:
     assert np.array_equal(reloaded, vol)
 
 
-def test_end_to_end_beamtime_multiplier_cli(tmp_path: Path) -> None:
+def test_end_to_end_multielectrode_cli(tmp_path: Path) -> None:
     drive_root = tmp_path / "synchrotron_drive"
     bundle_dir = tmp_path / "multielectrode_bundle"
     out_root = tmp_path / "runs"

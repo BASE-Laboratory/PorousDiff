@@ -430,100 +430,84 @@ Increasing patch size to 96³ was computationally feasible on the GH200 but did 
 Future work will investigate compression-conditioned generation using CuCHF datasets with three experimentally measured load-cell conditions.
 
 
-## Experiment 14: Synchrotron XCT Diagnostic Audit & Continuous Load-Conditioned 3D DDPM (`v0.2`)
+## Experiment 14: Raw XCT Inspection & Load-Conditioned 3D DDPM (`v0.2`)
 
-**Status:** Implemented and verified end-to-end (`feature/paper-ready-conditional`) — ready for full Isambard-AI GH200 paper runs
+**Status:** Implemented and tested on CPU (`feature/paper-ready-conditional`). No GPU training run yet.
 
-### Diagnostic Findings on Raw Carbon-Felt XCT Volumes (`2160 × 2560 × 2560` `uint16` Paganin)
-Direct inspection of raw synchrotron compression scans (`crbon_virgin_1_0p008mVV` through `0p053mVV`) identified five root causes behind earlier binary/conditional instabilities:
-1. **Compression axis orientation:** `Z` (slice index `0..2159`) is the vertical mechanical compression plunger axis; `XY` is the carbon-felt sheet plane.
-2. **Circular punch geometry:** The cylindrical carbon-felt punch (`R ≈ 950 px` centered at `(1280, 1280)`) sits inside square `2560 × 2560` reconstructions surrounded by gray exterior air (`~30,000` counts). Unmasked square grids extracted exterior air corners.
-3. **Plunger intrusion & mid-stack bullseye ring seams:** Under higher loads, the bottom compression plunger rises into the stack (`Z ≈ 1850+` at `0.028 mV/V`; `Z ≈ 1280+` at `0.053 mV/V`), and non-physical concentric ring / stitch interference bands appear mid-stack (including `Z ≈ 520–620` inside the first `800` slices at `0.053 mV/V`).
-4. **Per-slice Otsu inversion on sparse low-load slices:** Per-slice `[1, 99]` percentile clipping + `sigma = 50` Gaussian subtraction + per-slice Otsu inverted empty pore noise into ~80% false solid on sparse `0.008 mV/V` slices and erased true monotonic compression trends.
-5. **1-token cross-attention degeneracy & non-zero terminal SNR:** Passing a 1-token context `[B, 1, 32]` into cross-attention forced `softmax([s]) = 1.0` identically (zero gradient to `W_Q, W_K`), while standard linear/scaled-linear schedules left residual signal at `t = T - 1` that biased sparse `{−1, +1}` microstructures upward toward `50%` solid fraction.
+### Findings on the Raw Carbon-Felt Scans (`2160 × 2560 × 2560` `uint16` Paganin)
+Inspecting the raw synchrotron compression stacks (`crbon_virgin_1_0p008mVV` through `0p053mVV`) explained why Experiments 12–13 overestimated solid fraction (~28–39% vs ~10% real) and fragmented fibres:
+1. **Compression axis:** `Z` (slice index `0..2159`) is the vertical plunger axis; `XY` is the felt sheet plane.
+2. **Exterior air around the circular punch:** The cylindrical felt punch (`R ≈ 950 px` around `(1280, 1280)`) sits inside a square `2560 × 2560` image surrounded by grey air (~30,000 counts). Unmasked square grids extracted empty air corners.
+3. **Plunger slices and mid-stack stitch rings:** At higher loads the bottom metal plunger enters the stack (`Z ≈ 1850+` at `0.028 mV/V`; `Z ≈ 1280+` at `0.053 mV/V`), and bright bullseye stitch bands appear mid-stack (`Z ≈ 520–620` at `0.053 mV/V`).
+4. **Per-slice Otsu failure on sparse slices:** Per-slice percentile clipping + `sigma = 50` subtraction + per-slice Otsu inverted low-load pore noise (`0.008 mV/V`) into ~80% false solid and hid the compression trend.
+5. **Single-token cross-attention & non-zero terminal SNR:** Passing a 1-token context `[B, 1, 32]` into cross-attention makes `softmax([s]) = 1` identically (zero gradient to `W_Q, W_K`), and standard beta schedules leave residual signal at `t = T - 1` that shifts sparse binary volumes toward 50% solid when sampled from zero-mean Gaussian noise.
 
-### Architectural & Pipeline Fixes (`porousdiff/`)
-- **Calibrated segmentation (`segment_carbon_xct.py`):** Circular ROI mask (`radius_fraction = 0.70`), pore-mode-clamped background subtraction (`sigma = 32`), shared `delta_threshold = 5500` across all loads (recovering clean monotonic solid fractions `~5.4%` at `0.008 mV/V` → `~23.5%` at `0.028 mV/V` → `~33.8%` at `0.053 mV/V`), and automatic Z-interval gating (`compute_radial_ring_score` + slice-jump + pore-mode drift).
-- **Z-stratified patch extraction (`extract_carbon_3d_patches.py`):** Round-robin sampling across all valid Z-windows, `>= patch_size` buffer between `train` and `val` Z-slabs, and stacked `patches.npy` archives.
-- **Multi-scale continuous conditioning (`ContinuousLoadConditionedUNet`):** Smooth Fourier scalar load embedder (`ContinuousScalarLoadEmbedder`) injected into `temb` at every ResBlock across all resolution levels plus 3-channel spatial input `[x_t, cond_norm * mask, mask]`, Zero-Terminal-SNR schedule (`zero_snr_scaled_linear`), `v_prediction`, EMA (`0.9995`), compression-safe `D_4(XY) × Z_2(Z)` augmentation, and `bf16` GH200 mixed precision.
-- **Physics & transport evaluation (`evaluate_carbon_physics.py`):** Automated comparison of solid fraction, specific surface area, directional chord lengths, `XY/Z` compression anisotropy, directional $S_2(r)$, 3D percolation, geodesic pore tortuosity, and OpenImpala multi-page TIFF export across both training and held-out interpolated loads.
-
-
-## Experiment 15: Multi-Electrode, 3-Phase Few-Shot Transfer Architecture (`v0.3`)
-
-**Status:** Software pipeline implemented and verified on synthetic test suites (`feature/paper-ready-conditional`) — awaiting full GH200 evaluation on Virgin Carbon, $\text{TiO}_2$ Anode, CuHCF Cathode, and DLS K11 DIAD datasets
-
-### Scientific Motivation & Literature Gap
-Existing 3D diffusion papers for porous electrodes generate static microstructures or condition on global porosity, while recent compression-transport studies (*ACS Appl. Energy Mater.* 2025) rely on heuristic numerical Z-squashing or column-wise pore-voxel deletion. Across our multi-electrode synchrotron compression suite—**Virgin Carbon Felt** (`virgin_carbon`), **$\text{TiO}_2$-coated Carbon Felt Anode** (`tio2_anode`), and **Copper Hexacyanoferrate Coated Cathode** (`cuhcf_cathode`)—plus an independent cross-resolution repeat at **Diamond Light Source K11 DIAD**, `PorousDiff` implements a held-out cross-electrode benchmark.
-
-### Key `v0.3` Upgrades (`porousdiff/`)
-1. **3-Phase Solid-Masked Calibration & Coarse-Grained Binning (`preprocessing.py`):**
-   - Two-stage Otsu calibration (`calibrate_multiphase_thresholds` + `segment_slice_multiphase`) separates `0 = pore`, `1 = carbon_fiber`, and `2 = active_coating` ($\text{TiO}_2$ / CuHCF) without splitting the dominant 80–90% pore background peak.
-   - Volume-fraction-matched `downsample_volume_rev` (`spatial_bin = 2` or `3`, paired with `audit_binning_topology_preservation`) enlarges $96^3$ patches to $2\times$–$3\times$ physical field-of-view (`~20–30` fiber diameters per patch edge).
-   - `CalibrationMetadata` records physical `voxel_size_um`, `kpa_per_mvv` mechanical stress conversion, `beamline`, and `is_repeat` in `bundle_manifest.json`, plus a ~10-second `--preview-only` Spyder mode (`qa/multiphase_overlay_diagnostic.png`).
-2. **Literature Numerical Z-Compression Baselines (`baselines.py`):**
-   - `affine_z_compress_to_target` (affine Z-resampling + occupancy-quantile projection matching target compressed porosity) and `pillar_pore_deletion_compress` (stochastic XY-column pore-layer removal).
-3. **Hierarchical 2-Channel 3-Phase Representation & Multi-Modal Conditioning (`data.py`, `models.py`):**
-   - Hierarchical encoding `[c_solid, c_coating]` in `{-1, +1}` aligns Channel 0 (`total solid vs. pore`) across 2-phase Virgin Felt and 3-phase coated electrodes while `decode_channels_to_phases` prevents floating unattached coating artifacts.
-   - `MultiModalConditionEmbedder` embeds normalized stress/load + categorical `material_id` (`nn.Embedding`) + continuous `log(dx / dx_ref)` voxel size into `temb` and spatial conditioning channels.
-4. **3-Phase Electrochemical Interfacial Metrics & Held-Out Benchmark (`metrics.py`, `evaluate_beamtime_multiplier.py`):**
-   - Computes Electrochemically Active Surface Area (`ssa_pore_coating`), Triple-Phase Boundary line density (`tpb_density` in $\mu\text{m}^{-2}$), electronically wired coating fraction (`wired_coating_fraction`), 26-connected Euclidean geodesic tortuosity, and multi-phase OpenImpala TIFF export (`{0, 1, 2}`).
+### Changes Made (`porousdiff/`)
+- **Segmentation (`porousdiff/preprocessing.py`):** Circular punch mask (`radius_fraction = 0.70`), pore-mode-clamped background subtraction (`sigma = 32`), one shared threshold across loads (`delta_threshold = 5500`, recovering `~5.4% → ~23.5% → ~33.8%` solid fraction), and automatic Z-interval filtering for plungers and ring seams.
+- **Patch splitting:** Z-stratified `train`/`val` intervals separated by at least `patch_size` slices so overlapping cubes cannot cross splits.
+- **Conditioning & schedule (`porousdiff/models.py`):** Zero-terminal-SNR schedule (`zero_snr_scaled_linear`) with `v_prediction`, scalar load embedding added to the ResBlock time embedding at every UNet level plus spatial conditioning channels, and EMA weights (`0.9995`).
 
 
-## Experiment 16: Conditional DDIM Transfer, MultiDiffusion Tiling, $\hat{x}_0$ Regularization & OpenImpala Clamping-Pressure ($\sigma^*$) Pipeline (`v0.4`)
+## Experiment 15: 3-Phase Coated Electrodes & Multi-Material Conditioning (`v0.3`)
 
-**Status:** Software pipeline & peer-review audit fixes verified locally and in CI (`feature/paper-ready-conditional`)
+**Status:** Implemented and tested on synthetic fixtures (`feature/paper-ready-conditional`).
 
-### Key `v0.4` Capabilities & Methodological Safeguards (`porousdiff/`)
-1. **Conditional DDIM Microstructure Transfer & Fidelity Audit (`porousdiff/virtual_compression.py`, `scripts/evaluation/virtual_compress_scan.py`):**
-   - Partially inverts a real low-load segmented 3D scan (`invert_strength = 0.60`, $\bar{\alpha} \approx 0.16$) along the conditional DDIM trajectory and denoises to higher in-range target stresses $\sigma$. Automatically evaluates `check_load_extrapolation`, roundtrip `same_load_solid_dice`, and `paired_xy_column_corr` vs. unpaired scans (`xy_correlation_lift`) to distinguish specimen-specific structural retention from unconditional resampling.
-2. **Seamless $>96^3$ 3D Volume Stitching (`generate_tiled_3d`, `--tiled-shape`):**
-   - Symmetrically spaced 3D raised-cosine (Hann) MultiDiffusion synthesizes larger domains (e.g. $96 \times 96 \times 192$ or $160^3$) so REV domain-size convergence can be tested explicitly in OpenImpala.
-3. **Auxiliary $\hat{x}_0$ Training Penalties & Coating-Retention Audit (`porousdiff/losses.py`, `--physics-loss`):**
-   - Closed-form single-step $\hat{x}_0$ reconstruction paired with Min-SNR-$\gamma$ weighting, 3D finite-difference interfacial sharpness, hierarchical no-floating-coating support penalty $\text{ReLU}(\hat{c}_{\text{coating}} - \hat{c}_{\text{solid}})$, and solid-phase catalyst-to-scaffold ratio conservation, plus `val_x0_sf_mae` validation logging and `coating_retention_diagnostics.json`.
-4. **Clamping-Pressure $\sigma^*$ Analysis via 1D Newman ASR & Weight Sensitivity (`porousdiff/optimization.py`, `scripts/evaluation/optimize_clamping_pressure.py`):**
-   - Computes both a normalized harmonic Figure of Merit (accompanied by an 11-point simplex `weight_sensitivity` sweep) and a dimensional **1D Newman & Tobias porous-electrode Area-Specific Resistance $R_{\text{ASR}}(\sigma)$ ($\Omega\cdot\text{cm}^2$)** incorporating compressed thickness $L(\sigma) = L_0(1 - \epsilon_Z)$, Nernst diffusive mass-transfer resistance, clamping contact resistance, Darcy hydraulic penalty, and 3-regime sensitivity (`kinetics_limited`, `balanced`, `mass_transport_limited`). Refuses to mix partial OpenImpala + surrogate estimates on the same curve.
-5. **Partial-Correlation DIAD XRD & Pinch-Point Analysis (`porousdiff/metrics.py`, `porousdiff/transport_and_xrd.py`):**
-   - Quantifies `specific_z_pinch_excess` (`P(solid[z] & solid[z-1]) / phi_s^2`), `coating_pinch_fraction`, and `mean_coating_coordination`, reporting both raw Pearson $r$ and OLS partial correlation `partial_pearson_r_given_sf` (controlling for solid fraction $\phi_s$) against co-registered DLS K11 DIAD XRD microstrain.
-6. **Peer-Review & Red-Team Engineering Hardening (`v0.4`):**
-   - **Single Load-Unit Source of Truth:** `sample_carbon_conditional_96.py`, `evaluate_beamtime_multiplier.py`, and `optimize_clamping_pressure.py` read `use_stress_kpa` directly from checkpoint config (`resolve_use_stress_kpa_from_checkpoints`) and resolve loads via `resolve_scan_load_value` (preserving `0.0 kPa` and raising on missing units rather than falling back to `mV/V`).
-   - **Resume Data-Leakage Guard (`validate_resume_config`):** `train_carbon_conditional_96.py --resume` verifies `heldout_states`, `include_states`, `use_stress_kpa`, `states`, and `scan_specs` match the saved checkpoint before loading weights.
-   - **Mirror-Free Tall Baseline Sub-Volumes (`val/tall_patches.npy`):** `prepare_local_drive_bundle.py` extracts full-clean-height validation columns so `affine_z_compress_to_target` and `pillar_pore_deletion_compress` operate with `baseline_mirror_tiled_fraction == 0.0` whenever clean scan height permits.
-   - **26-Connected Euclidean Geodesic Tortuosity:** Upgraded `geodesic_pore_tortuosity` from 6-neighbour Manhattan BFS to 26-neighbour Euclidean Dijkstra (`1, sqrt(2), sqrt(3)` step weights, recovering $\tau = \sqrt{2}$ on $45^\circ$ diagonal channels).
-   - **3-Phase Partial-Volume Halo Cleanup & Thin-Scan XY Split:** Strips 1–2 px Paganin/PSF phase-`1` blur rinds at `0–2` pore boundaries (`strip_partial_volume_carbon_halo`) and falls back to buffered XY-sector splitting (`split_xy_positions_with_buffer`) on thin compressed stacks.
+### Changes Made
+1. **3-phase thresholding & streaming patch extraction (`scripts/prepare_dataset.py`):**
+   - Two-stage thresholding (`calibrate_multiphase_thresholds`) separates `0 = pore`, `1 = carbon fibre`, and `2 = active coating` ($\text{TiO}_2$ or CuHCF) using thresholds calibrated on the lowest-load scan per `(material, beamline)`.
+   - Optional `2×` or `3×` 3D block binning (`downsample_volume_rev`) widens the physical field of view of a `96³` patch, and `bundle_manifest.json` records `voxel_size_um`, `stress_kpa`, `beamline`, and repeat flags.
+2. **Numerical Z-compression baselines (`porousdiff/baselines.py`):**
+   - Added `affine_z_compress_to_target` (vertical rescaling with volume-fraction matching) and `pillar_pore_deletion_compress` (column-wise pore removal) as non-learned baselines.
+3. **2-channel phase encoding & multi-modal conditioning (`porousdiff/data.py`, `porousdiff/models.py`):**
+   - Encodes `{0, 1, 2}` as `[c_solid, c_coating]` in `{-1, +1}` so Channel 0 represents total solid across both 2-phase Virgin Felt and 3-phase coated electrodes.
+   - `MultiModalConditionEmbedder` combines normalised load/stress, material ID, and `log(dx / dx_ref)`.
+4. **3-phase interfacial metrics (`porousdiff/metrics.py`, `scripts/evaluate.py`):**
+   - Added pore–coating surface area (`ssa_pore_coating_*`), triple-phase boundary density (`tpb_density`), Z-boundary wired coating fraction (`wired_coating_fraction`), and 26-connected Euclidean geodesic tortuosity.
 
 
-## Experiment 17: Native `OpenImpala` Python Coupling, Cauchy–Crofton Morphology, Constriction $\beta_Z(\sigma)$ & Mass-Conserving Lagrangian Slab DDIM (`v0.5.0`–`v0.5.2`)
+## Experiment 16: DDIM Virtual Compression, Tiling, $\hat{x}_0$ Penalties & Newman ASR (`v0.4`)
 
-**Status:** Software tracks `v0.5a`–`v0.5d` implemented (`OpenImpala` v4.6 initially, upgraded to `basecoat v0.3.0` + `OpenImpala v5.2.0` Layer 4 workflow split in `v0.5.2`–`v0.5.3`) — staged for Isambard-AI GH200 production campaign (`v1.0`)
+**Status:** Implemented and verified in CI (`feature/paper-ready-conditional`).
 
-### Key `v0.5` Upgrades (`porousdiff/` & `porousdiff_workflows/`)
-1. **In-Process `OpenImpala` (`v5.2.0`) Python Facade Integration (`porousdiff_workflows/transport_and_xrd.py`, `evaluate_beamtime_multiplier.py --run-openimpala`):**
-   - `compute_openimpala_volume_transport` and `run_openimpala_python_suite` execute steady-state PDE transport directly on calibrated `basecoat.Volume` (`(Z, Y, X)`) arrays (`openimpala.tortuosity_all(..., strict=False)` and optional $3 \times 3$ `openimpala.effective_diffusivity`) across ionic pores (`phase=0`), graphitic carbon (`phase=1`), active coating (`phase=2`), and composite 3-phase solid conduction (`phase_diffusivities={0: 0.0, 1: 1.0, 2: sigma_coat_rel}`), recording `d_eff = 0.0` cleanly on pinched non-percolating directions.
-   - `run_openimpala_rev_convergence` (`sample_carbon_conditional_96.py --run-rev-study`) wraps `openimpala.rev_study` + `through_thickness_profile` to audit sub-volume variance decay ($\text{CoV}(D_{zz}) \le 5\%$) and Z-direction compaction uniformity.
-2. **Cauchy–Crofton $2/3$ Stereology, Continuum Constriction $\beta_Z(\sigma)$, 3D Euler Genus & Ensemble $W_1$ (`porousdiff/metrics.py`, `porousdiff_workflows/optimization.py`):**
-   - Emits isotropic $2/3$ Cauchy–Crofton interfacial areas (`ssa_total_cc`, `ssa_pore_coating_cc`, `ssa_pore_carbon_cc`, `ssa_carbon_coating_cc`) matching `openimpala.specific_surface_area(..., ssa_corrected)`.
-   - Computes continuum pore-throat constriction $\beta_Z(\sigma) = \left(D_{\text{eff},Z}^{\text{PDE}} / D_0\right) \tau_{\text{geo},Z}^2(\sigma) / \varepsilon(\sigma)$, exact digital-topology 3D cubical Euler characteristic density $\chi_V = (V - E + F - C) / (N \Delta x^3)$, EDT inscribed pore radii (`pore_radius_median_um`, `pore_radius_p90_um`), and ensemble Wasserstein-1 ($W_1$) / two-sample KS fidelity distances.
-3. **Mass-Conserving Lagrangian Slab Virtual Compression (`virtual_compress_lagrangian_slab`, `virtual_compress_scan.py --mode lagrangian_slab`):**
-   - Maps tall uncompressed scans `(Z_0, Y, X)` via volume-fraction-matched affine Z-compression to physical compressed height $Z(\sigma)$ and refines local morphology via overlapped 3D Hann MultiDiffusion DDIM (`refine_strength = 0.35`) with solid/coating mass conservation.
-
-
-## Experiment 18: Pre-GPU Engineering & Scientific Methodology Hardening (`v0.5.3`)
-
-**Status:** Verified locally on CPU (`OpenImpala v5.2.0`, `basecoat v0.3.0`, `MONAI 1.6.2`) — ready for 20-minute GH200 throughput probe and Gate 1
-
-### Key `v0.5.3` Pre-GPU Fixes
-1. **Stack Pinning, Step-Budgeted Cosine Training & Mid-Epoch Slurm Preemption:**
-   - Pinned `OpenImpala@v5.2.0` and `monai==1.6.2` across `ci.yml`, `requirements-isambard.txt`, and `environment.yml`.
-   - Added `--max-train-steps` with linear warmup + cosine LR decay (`train_carbon_conditional_96.py`) so Sparse, Few-Shot, and Oracle arms receive identical gradient updates, plus `#SBATCH --signal=B:USR1@600` signal forwarding, mid-epoch `latest.pth` + `ema_weights.safetensors` saving, step-exact `--resume`, and a 20-minute GH200 throughput/memory probe (`benchmark_carbon_conditional_96.slurm` $\to$ `throughput_summary.json`).
-   - Updated `resolve_checkpoint_path` priority to `("best_sample.pth", "latest.pth", "ema_weights.safetensors", "best_val.pth")` so single-timestep denoising loss never overrides EMA weights.
-2. **Smooth Low-Frequency Conditioning, Symmetries & Symmetric CFG:**
-   - Reduced default `fourier_max_period` from `16.0` to `1.5` (`[0.25\pi, 1.5\pi]`, avoiding both sparse-load hash memorization and $\pm\pi$ endpoint aliasing; plus `conditioning_mode="smooth_mlp"` and optional `--use-z-coord-channel`) while remaining free of test-time porosity leakage.
-   - Defaulted `allow_z_flip=False` to preserve plunger-to-base compaction asymmetry, added `--no-xy-rot90` (`D_2(XY)` symmetries) paired with Gate 0 `X/Y` chord isotropy checks, and defaulted `guidance_scale_inv` to match `guidance_scale` in `virtual_compress_volumes` for symmetric DDIM ODE inversion.
-3. **Marching-Cubes Stereology, 3D Halo Stripping, Strict Gate 1 & All-Interior LOO:**
-   - Added boundary-clipped 3D marching-cubes SSA (`ssa_*_mc`, using exact binary inclusion–exclusion for 3-phase `0–2`, `0–1`, `1–2` interfaces) as the default Newman ASR kinetic area (`kinetic_area_convention = "marching_cubes"`), alongside `ssa_mc_over_cc_ratio`, explicit `6`-connected vs `26`-connected solid percolation reporting, and Newman contact-resistance sensitivity (`heuristic_pinch`, `constant`, `zero`) with explicit `n = 1` specimen framing.
-   - Upgraded `strip_partial_volume_carbon_halo` to isotropic 3D `3 × 3 × 3` structuring elements across `prepare_local_drive_bundle.py` and `segment_carbon_xct.py`.
-   - Strengthened Gate 1 (`--assert-gate1`) to beat both `noop_uncompressed` and blind `affine_z_squash_pchip` on $S_2$ RMSE, enforce relative $\phi_s$, `XY/Z` chord anisotropy, and $\tau_Z$ tolerances, render side-by-side XY/XZ/YZ orthoslices, audit tiled `>96³` columns against `val/tall_patches.npy`, sweep CFG $w \in \{1.0, 1.25, 1.5, 2.0\}$, and run `STAGE=loo_virgin` across every interior load.
+### Changes Made
+1. **DDIM virtual compression (`porousdiff/virtual_compression.py`, `scripts/compress_scan.py`):**
+   - Partially inverts a real low-load 3D scan along the DDIM trajectory and denoises at higher target loads, logging round-trip `same_load_solid_dice` and paired XY-column correlation.
+2. **Tiled `>96³` sampling (`generate_tiled_3d`, `--tiled-shape`):**
+   - Overlapped 3D Hann-windowed MultiDiffusion for generating larger volumes than the training patch size.
+3. **Optional $\hat{x}_0$ penalties (`porousdiff/losses.py`, `--physics-loss`):**
+   - Min-SNR-weighted single-step $\hat{x}_0$ penalties for interface sharpness, coating-on-solid support, and coating-to-solid ratio.
+4. **1D Newman ASR sweep & K11 DIAD XRD correlation (`porousdiff_workflows/clamping.py`, `porousdiff_workflows/xrd.py`):**
+   - Computes 1D Newman–Tobias porous-electrode area-specific resistance $R_{\text{ASR}}(\sigma)$ across clamping pressure (`scripts/clamping_sweep.py`) and correlates 3D pinch-contact metrics against K11 DIAD XRD microstrain (including partial correlation given $\phi_s$).
+5. **Split-isolation and unit guards:**
+   - Checkpoints record `use_stress_kpa` and `heldout_states`; `--resume` refuses changed holdout sets or mixed units, and `prepare_dataset.py` writes full-height validation columns (`val/tall_patches.npy`) so Z-compression baselines do not rely on mirror padding.
 
 
+## Experiment 17: `basecoat` OME-Zarr, `OpenImpala` PDE Transport & Lagrangian Slab (`v0.5.0`–`v0.5.2`)
 
+**Status:** Implemented and verified in CI with `basecoat v0.3.0` and `OpenImpala v5.2.0`.
+
+### Changes Made
+1. **Layer 2 / Layer 4 package split (`porousdiff/` vs `porousdiff_workflows/`):**
+   - Delegated calibrated `Volume` / OME-Zarr v0.4 and TIFF I/O to `basecoat v0.3.0` (`porousdiff/io.py`), keeping `porousdiff/` free of downstream solver imports (checked by `python -m basecoat.layers`).
+   - Added in-process `OpenImpala v5.2.0` steady-state diffusion/conduction solves and REV checks in `porousdiff_workflows/transport.py` (`scripts/evaluate.py --run-openimpala`).
+2. **Additional 3D morphology metrics (`porousdiff/metrics.py`):**
+   - Added Cauchy–Crofton `2/3` surface areas (`ssa_*_cc`), 3D cubical Euler characteristic density (`euler_density`), EDT pore-radius quantiles (`pore_radius_median_um`, `pore_radius_p90_um`), and Wasserstein-1 / KS ensemble distances.
+3. **Mass-conserving Lagrangian slab compression (`virtual_compress_lagrangian_slab`):**
+   - Pre-warps a tall low-load scan `(Z_0, Y, X)` to compressed height $Z(\sigma)$ before running moderate-noise (`refine_strength = 0.35`) tiled DDIM refinement with solid and coating mass conservation.
+
+
+## Experiment 18: Pre-GPU Fixes & Codebase Simplification (`v0.5.3`)
+
+**Status:** Verified on CPU (`60` tests passing on Python 3.11 and 3.12) — ready for the 20-minute GH200 throughput probe and Gate 1.
+
+### Changes Made
+1. **Pinned dependencies, step-budgeted training & mid-epoch preemption (`porousdiff/training.py`, `slurm/`):**
+   - Pinned `OpenImpala@v5.2.0` and `monai==1.6.2` across CI and Isambard requirements.
+   - Added `--max-train-steps` with linear warmup and cosine LR decay (`scripts/train.py`), `#SBATCH --signal=B:USR1@600` forwarding, mid-epoch `latest.pth` + `ema_weights.safetensors` saves, a 20-minute GH200 throughput probe (`slurm/probe_throughput.slurm`), and checkpoint priority preferring sample-validated and EMA weights over single-timestep validation loss.
+2. **Low-frequency load conditioning, symmetries & symmetric CFG (`porousdiff/models.py`, `porousdiff/data.py`):**
+   - Lowered default `fourier_max_period` from `16.0` to `1.5` (with `smooth_mlp` and `--use-z-coord-channel` options) so 3–5 training loads interpolate smoothly rather than acting as separate hash labels.
+   - Disabled Z flips by default (`allow_z_flip = False`), added `--no-xy-rot90` alongside X/Y chord symmetry checks in `scripts/check_dataset.py`, and matched DDIM inversion guidance to denoising guidance.
+3. **Marching-cubes surface area, 3D halo cleanup & stricter Gate 1 (`porousdiff/metrics.py`, `scripts/evaluate.py`):**
+   - Added boundary-clipped 3D marching-cubes surface area (`ssa_*_mc`) as the primary estimate on anisotropic felt and default kinetic area in `clamping.py`, switched partial-volume halo stripping to a 3D `3 × 3 × 3` kernel, and required Gate 1 (`--assert-gate1`) to beat both `noop_uncompressed` and `affine_z_squash_pchip` on $S_2$ RMSE while checking relative $\phi_s$, XY/Z chord anisotropy, and $\tau_Z$.
+4. **Readable layout (`scripts/`, `porousdiff_workflows/`, `docs/guide.md`):**
+   - Extracted training, evaluation, transport, XRD, and clamping logic into small library functions, flattened `scripts/` to seven short CLI entrypoints (`60–150` lines each), removed inline Python from `slurm/*.slurm`, locked numerical/checkpoint parity with `tests/test_regression_parity.py`, and added `docs/guide.md`.

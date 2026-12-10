@@ -1,8 +1,4 @@
-"""Fast CPU single-patch overfit test for conditional 3D Zero-SNR v-prediction DDPM/DDIM.
-
-Cheapest end-to-end check that the model, conditioning, scheduler, EMA, and safetensors
-checkpointing genuinely learn and reproduce target microstructures on CPU.
-"""
+"""CPU single-patch overfit test for conditional 3D Zero-SNR v-prediction DDPM/DDIM."""
 
 from __future__ import annotations
 

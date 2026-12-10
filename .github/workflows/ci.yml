@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   test:
-    name: Syntax, Layer Lint, Slurm & End-to-End Pytest Suite (Python ${{ matrix.python-version }})
+    name: Lint, Layer Check & Pytest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -37,7 +37,7 @@ jobs:
           cache-dependency-glob: "pyproject.toml"
           python-version: ${{ matrix.python-version }}
 
-      - name: Install CPU PyTorch, PorousDiff, basecoat v0.3.0, MONAI 1.6.2, and pure-Python OpenImpala v5.2.0
+      - name: Install dependencies (CPU PyTorch, MONAI 1.6.2, basecoat v0.3.0, OpenImpala v5.2.0)
         run: |
           uv venv --clear .venv
           uv pip install --python .venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
@@ -45,17 +45,24 @@ jobs:
           SKBUILD_CMAKE_DEFINE="OPENIMPALA_PURE_PYTHON=ON" SKBUILD_WHEEL_PLATLIB="false" \
             uv pip install --python .venv/bin/python "git+https://github.com/BASE-Laboratory/OpenImpala.git@v5.2.0"
 
-      - name: Validate Python syntax across packages, scripts, and tests
+      - name: Check Python syntax
         run: .venv/bin/python -m compileall -q porousdiff porousdiff_workflows scripts tests
 
-      - name: Check Layer 2 architectural import boundaries
+      - name: Check basecoat Layer 2 imports
         run: .venv/bin/python -m basecoat.layers
 
-      - name: Run Ruff static lint checks
+      - name: Run Ruff lint
         run: .venv/bin/ruff check porousdiff porousdiff_workflows scripts tests
 
-      - name: Validate Slurm batch script syntax
-        run: bash -n slurm/*.slurm
+      - name: Check Slurm script syntax and CLI script line budget
+        run: |
+          bash -n slurm/*.slurm
+          .venv/bin/python -c "
+          import pathlib
+          for p in sorted(pathlib.Path('scripts').glob('*.py')):
+              n = len(p.read_text().splitlines())
+              assert n <= 300, f'{p} exceeds 300-line budget: {n}L'
+          "
 
-      - name: Run unit, basecoat OME-Zarr, OpenImpala v5.2 PDE, and 5-stage end-to-end CLI pipeline tests
+      - name: Run pytest suite
         run: .venv/bin/pytest -v

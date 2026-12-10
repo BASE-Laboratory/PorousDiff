@@ -71,7 +71,7 @@ def test_warmup_and_cosine_lr_multiplier() -> None:
     assert compute_lr_multiplier(0, total_steps=100, schedule_kind="constant", warmup_steps=10, min_lr_ratio=0.05) == 1.0
     assert compute_lr_multiplier(99, total_steps=100, schedule_kind="constant", warmup_steps=10, min_lr_ratio=0.05) == 1.0
 
-    # Linear warmup rises strictly monotonically up to 1.0 at step == warmup_steps
+    # Linear warmup rises monotonically up to 1.0 at step == warmup_steps
     m0 = compute_lr_multiplier(0, total_steps=100, schedule_kind="cosine", warmup_steps=10, min_lr_ratio=0.05)
     m5 = compute_lr_multiplier(5, total_steps=100, schedule_kind="cosine", warmup_steps=10, min_lr_ratio=0.05)
     m10 = compute_lr_multiplier(10, total_steps=100, schedule_kind="cosine", warmup_steps=10, min_lr_ratio=0.05)

@@ -23,7 +23,7 @@ def build_compress_parser() -> argparse.ArgumentParser:
         description="Transfer a low-load 3D XCT scan across target loads via DDIM inversion or Lagrangian slabs"
     )
     parser.add_argument("--input", type=Path, required=True, help="Input 3D segmented .npy, .tif, or .ome.zarr scan")
-    parser.add_argument("--experiment", default="beamtime_multiplier_96")
+    parser.add_argument("--experiment", default="carbon_conditional_96_v2")
     parser.add_argument("--output-root", type=Path, default=proj_root)
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)

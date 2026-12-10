@@ -27,7 +27,7 @@ def test_parse_load_value_variants() -> None:
         parse_load_value("unknown_folder_name")
 
 
-def test_circular_roi_and_xy_positions_stay_strictly_inside() -> None:
+def test_circular_roi_and_xy_positions_stay_inside() -> None:
     shape = (256, 256)
     r_frac = 0.70
     mask = make_circular_mask(shape, radius_fraction=r_frac)
@@ -118,7 +118,7 @@ def test_real_xct_npz_monotonicity_and_ring_rejection_if_present() -> None:
     assert mid_ring_scores["0p053"] < 0.05
     assert mid_ring_scores["0p028"] > 0.20
 
-    # Solid fraction must strictly increase with mechanical load: 0.008 < 0.028 < 0.053 mV/V
+    # Solid fraction must increase with mechanical load: 0.008 < 0.028 < 0.053 mV/V
     assert 0.02 < crop_fracs[0] < crop_fracs[1] < crop_fracs[2] < 0.55
 
 
@@ -170,7 +170,7 @@ def test_buffered_split_and_stratified_patch_plan_cover_all_z() -> None:
     val_s, val_e = split["val"][0]
     assert train_e - train_s >= 64
     assert val_e - val_s >= 64
-    # Strictly >= patch_size buffer between train and val slabs
+    # At least patch_size buffer between train and val slabs
     assert val_s - train_e >= 64
 
     xy_pos = [(y, x) for y in range(0, 256, 64) for x in range(0, 256, 64)]

@@ -75,7 +75,7 @@ def test_continuous_load_conditioned_unet_all_params_get_gradients_and_cfg_disti
     ]
     assert zero_grad_params == [], f"Dead parameters with zero gradient: {zero_grad_params}"
 
-    # Verify midpoint load (normalized to 0.0, mask=1) is strictly distinct from unconditional CFG (mask=0)
+    # Verify midpoint load (normalized to 0.0, mask=1) differs from unconditional CFG (mask=0)
     model.eval()
     with torch.no_grad():
         x1 = torch.randn(1, 1, 16, 16, 16)
@@ -228,7 +228,7 @@ def test_conditional_model_learns_monotonic_load_interpolation() -> None:
                 cur, _ = ddim.step(model_output=v_pred, timestep=int(ts), sample=cur)
             generated_sf[load_val] = float((cur > 0.0).float().mean().item())
 
-    # Strictly monotonic across low -> unseen interpolated midpoint -> high compression load
+    # Monotonic across low -> unseen interpolated midpoint -> high compression load
     assert generated_sf[0.008] < generated_sf[0.0305] < generated_sf[0.053]
     assert generated_sf[0.053] - generated_sf[0.008] > 0.25
 

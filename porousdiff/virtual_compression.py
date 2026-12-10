@@ -1,14 +1,4 @@
-"""Virtual in-situ compression via DDIM ODE inversion & seamless >96^3 3D MultiDiffusion.
-
-Implements two zero-extra-beamtime inference capabilities on top of trained PorousDiff UNets:
-  1. `virtual_compress_volumes`: Takes a real segmented 3D scan (e.g. benchtop XCT at `0 kPa`
-     or lowest synchrotron load `sigma_0`), deterministically inverts it along the conditional
-     DDIM probability-flow ODE at `source_load` (safely stopping before Zero-SNR `alpha_bar = 0`),
-     and denoises it back to `t = 0` conditioned on any `target_load` `sigma`.
-  2. `generate_tiled_3d`: Synthesizes arbitrarily large, seam-free 3D electrode volumes
-     (e.g. `96 x 96 x 192` or `160^3`) for OpenImpala REV convergence using overlapped
-     3D raised-cosine (Hann) weighted MultiDiffusion without increasing per-step GPU memory.
-"""
+"""DDIM virtual compression of low-load 3D scans, Lagrangian slab compression, and 3D Hann tiling."""
 
 from __future__ import annotations
 
@@ -34,7 +24,7 @@ def _pred_to_x0_and_eps(
     prediction_type: str,
     clip_sample: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Convert `(x_t, pred)` at scalar `alpha_bar` into consistent `(x0_hat, eps_eff)`."""
+    """Convert `(x_t, pred)` at scalar `alpha_bar` into `(x0_hat, eps_eff)`."""
     ab = float(min(max(alpha_bar, 1e-6), 1.0 - 1e-6))
     sqrt_ab = math.sqrt(ab)
     sqrt_omab = math.sqrt(1.0 - ab)
@@ -61,7 +51,7 @@ def _build_safe_ddim_schedule(
     invert_strength: float,
     min_alpha_bar: float = 1e-4,
 ) -> list[int]:
-    """Select ascending DDIM timesteps `[t_0, ..., t_K]` strictly avoiding `alpha_bar == 0`."""
+    """Select ascending DDIM timesteps `[t_0, ..., t_K]` with `alpha_bar >= min_alpha_bar`."""
     if not 0.05 <= invert_strength <= 1.0:
         raise ValueError(f"invert_strength must be in [0.05, 1.0], got {invert_strength}")
     ab_np = alphas_cumprod.detach().cpu().numpy()

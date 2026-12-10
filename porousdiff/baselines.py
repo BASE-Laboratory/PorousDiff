@@ -1,12 +1,4 @@
-"""Geometry-based numerical uniaxial Z-compression baselines from porous electrode literature.
-
-Implements the two standard heuristics currently used in fuel-cell GDL and redox-flow
-felt modelling when intermediate synchrotron XCT compression scans are unavailable:
-  1. `affine_z_compress_to_target`: Uniaxial Z-coordinate rescaling with mass-conserving
-     occupancy projection (affinely squashes Z without non-affine fiber bending/slip).
-  2. `pillar_pore_deletion_compress`: Vertical 1-voxel pillar pore-deletion algorithm
-     (e.g., ACS Appl. Energy Mater. 2025; GeoDict uniaxial geometrical compression).
-"""
+"""Numerical uniaxial Z-compression baselines: affine Z-rescaling and column-wise pore deletion."""
 
 from __future__ import annotations
 
