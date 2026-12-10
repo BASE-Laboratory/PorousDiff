@@ -28,12 +28,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from porousdiff.data import (
+    ScanSpec,
     decode_channels_to_phases,
     default_project_root,
+    load_scan_specs,
     resolve_checkpoint_path,
-    resolve_manifest_state_subset,
     resolve_material_id,
-    resolve_scan_load_value,
 )
 from porousdiff.metrics import (
     evaluate_multiphase_physics,
@@ -46,7 +46,7 @@ from porousdiff.models import (
     build_trained_unet_from_payload,
     load_checkpoint_payload,
 )
-from porousdiff.preprocessing import infer_material_name, parse_load_value
+from porousdiff.preprocessing import infer_material_name
 from porousdiff_workflows.transport_and_xrd import (
     has_openimpala_python,
     run_openimpala_rev_convergence,
@@ -171,73 +171,52 @@ def save_sweep_panel(
 def _build_eval_specs(
     args: argparse.Namespace,
     cfg: dict[str, object],
-) -> list[dict[str, object]]:
-    ref_vox = float(cfg.get("ref_voxel_size_um", 1.0))  # type: ignore[arg-type]
+) -> list[ScanSpec]:
+    raw_ref_vox = cfg.get("ref_voxel_size_um", 1.0)
+    ref_vox = float(raw_ref_vox) if isinstance(raw_ref_vox, (int, float, str)) else 1.0
     use_kpa = bool(cfg.get("use_stress_kpa", False))
     default_mat = args.material
+    eff_vox = args.voxel_size_um if args.voxel_size_um > 0 else ref_vox
 
     if args.manifest_json is not None:
-        manifest = json.loads(args.manifest_json.read_text())
-        all_scans = list(manifest.get("scans", []))
-        filter_set = resolve_manifest_state_subset(all_scans, args.eval_states, "--eval-states")
-        specs: list[dict[str, object]] = []
-        for scan in all_scans:
-            st = str(scan["state"])
-            if filter_set is not None and st not in filter_set:
-                continue
-            if args.beamline and str(scan.get("beamline", "primary")) != args.beamline:
-                continue
-            if (
-                filter_set is None
-                and not args.include_repeats
-                and bool(scan.get("is_repeat_or_secondary", False))
-            ):
-                continue
-            lv = resolve_scan_load_value(scan, use_kpa)
-            specs.append(
-                {
-                    "state": st,
-                    "load_value": lv,
-                    "material": str(scan.get("material", "virgin_carbon")),
-                    "voxel_size_um": float(scan.get("effective_voxel_size_um", ref_vox)),
-                }
-            )
+        specs, _, _, _ = load_scan_specs(
+            manifest_json=args.manifest_json,
+            include_states=args.eval_states,
+            include_repeats=args.include_repeats,
+            beamline=args.beamline,
+            use_stress_kpa=use_kpa,
+            default_voxel_size_um=ref_vox,
+        )
         return specs
 
     if args.eval_states:
-        specs = []
-        for entry in args.eval_states:
-            if "=" in entry:
-                k, v = entry.split("=", 1)
-                st = k.strip()
-                lv = float(v.strip())
-            else:
-                st = entry.strip()
-                lv = parse_load_value(st)
-            mat = infer_material_name(st) if default_mat == "auto" else default_mat
-            specs.append(
-                {
-                    "state": st,
-                    "load_value": lv,
-                    "material": mat,
-                    "voxel_size_um": args.voxel_size_um if args.voxel_size_um > 0 else ref_vox,
-                }
-            )
+        specs, _, _, _ = load_scan_specs(
+            states=args.eval_states,
+            beamline=args.beamline,
+            use_stress_kpa=use_kpa,
+            default_material=default_mat,
+            default_voxel_size_um=eff_vox,
+        )
         return specs
 
     saved_specs = cfg.get("scan_specs")
     if isinstance(saved_specs, list) and saved_specs:
-        return [dict(s) for s in saved_specs]  # type: ignore[arg-type]
+        return [ScanSpec.from_mapping(s) for s in saved_specs if isinstance(s, dict)]
 
-    states_map = cfg["states"]  # type: ignore[index]
+    states_map = cfg.get("states", {})
+    if not isinstance(states_map, dict):
+        return []
+    unit = "kPa" if use_kpa else "mV/V"
     return [
-        {
-            "state": str(k),
-            "load_value": float(v),
-            "material": infer_material_name(str(k)) if default_mat == "auto" else default_mat,
-            "voxel_size_um": args.voxel_size_um if args.voxel_size_um > 0 else ref_vox,
-        }
-        for k, v in states_map.items()  # type: ignore[union-attr]
+        ScanSpec(
+            state=str(k),
+            material=infer_material_name(str(k)) if default_mat == "auto" else default_mat,
+            beamline=args.beamline or "primary",
+            load_value=float(v) if isinstance(v, (int, float, str)) else 0.0,
+            load_unit=unit,
+            voxel_size_um=eff_vox,
+        )
+        for k, v in states_map.items()
     ]
 
 
@@ -370,11 +349,11 @@ def main() -> None:
     data_ch = active_model.data_channels
 
     for spec in eval_specs:
-        state_name = str(spec["state"])
-        load_val = float(spec["load_value"])  # type: ignore[arg-type]
-        mat_name = str(spec.get("material", "virgin_carbon"))
+        state_name = spec.state
+        load_val = spec.load_value
+        mat_name = spec.material
         mat_id = resolve_material_id(mat_name) if num_materials > 1 else 0
-        vox_um = float(spec.get("voxel_size_um", ref_vox))  # type: ignore[arg-type]
+        vox_um = spec.voxel_size_um
 
         state_dir = out_dir / state_name
         state_dir.mkdir(parents=True, exist_ok=True)

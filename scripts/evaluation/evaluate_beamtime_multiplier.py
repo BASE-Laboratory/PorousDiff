@@ -38,14 +38,15 @@ from porousdiff.baselines import (
     pillar_pore_deletion_compress,
 )
 from porousdiff.data import (
+    ScanSpec,
     default_project_root,
+    load_scan_specs,
     load_split_patches,
     load_tall_or_split_patches,
     resolve_checkpoint_path,
     resolve_manifest_state_subset,
     resolve_material_id,
     resolve_patch_split_dir,
-    resolve_scan_load_value,
     resolve_use_stress_kpa_from_checkpoints,
 )
 from porousdiff.losses import compute_coating_retention_diagnostics
@@ -61,7 +62,6 @@ from porousdiff.models import (
     build_trained_unet_from_payload,
     load_checkpoint_payload,
 )
-from porousdiff.preprocessing import infer_material_name, parse_load_value
 from porousdiff_workflows.optimization import load_openimpala_lookup
 from porousdiff_workflows.transport_and_xrd import (
     correlate_xrd_with_microstructure,
@@ -524,7 +524,6 @@ def main() -> None:
     unit_label = "kPa" if use_kpa else "mV/V"
 
     # Build state specification list grouped by (material, beamline)
-    state_specs: list[dict[str, object]] = []
     if args.manifest_json is not None:
         manifest = json.loads(args.manifest_json.read_text())
         all_manifest_scans = list(manifest.get("scans", []))
@@ -536,51 +535,26 @@ def main() -> None:
             )
             assert resolved_held is not None
             heldout_set = resolved_held
-        for sc in all_manifest_scans:
-            if not args.include_repeats and bool(sc.get("is_repeat_or_secondary", False)):
-                continue
-            sc_beam = str(sc.get("beamline", "primary"))
-            if args.beamline and sc_beam != args.beamline:
-                continue
-            lv_resolved = resolve_scan_load_value(sc, use_kpa)
-            state_specs.append(
-                {
-                    "state": str(sc["state"]),
-                    "material": str(sc.get("material", "virgin_carbon")),
-                    "beamline": sc_beam,
-                    "load_value": lv_resolved,
-                    "voxel_size_um": float(sc.get("effective_voxel_size_um", args.voxel_size_um)),
-                    "num_phases": int(sc.get("num_phases", 2)),
-                    "patch_dir_name": sc.get("patch_dir_name"),
-                    "strain_z": sc.get("strain_z"),
-                }
-            )
+        state_specs, _, _, use_kpa = load_scan_specs(
+            manifest_json=args.manifest_json,
+            data_root=args.data_root,
+            include_repeats=args.include_repeats,
+            beamline=args.beamline or "",
+            use_stress_kpa=use_kpa,
+            default_voxel_size_um=args.voxel_size_um,
+            sort_by_load=True,
+        )
+        unit_label = "kPa" if use_kpa else "mV/V"
     elif args.states:
-        for item in args.states:
-            if "=" in item:
-                st, lv_s = item.split("=", 1)
-                st, lv = st.strip(), float(lv_s.strip())
-            else:
-                st = item.strip()
-                lv = parse_load_value(st)
-            state_specs.append(
-                {
-                    "state": st,
-                    "material": infer_material_name(st),
-                    "beamline": args.beamline or "primary",
-                    "load_value": lv,
-                    "voxel_size_um": args.voxel_size_um,
-                    "num_phases": 3 if infer_material_name(st) != "virgin_carbon" else 2,
-                    "patch_dir_name": None,
-                    "strain_z": None,
-                }
-            )
+        state_specs, _, _, _ = load_scan_specs(
+            states=args.states,
+            beamline=args.beamline or "primary",
+            use_stress_kpa=use_kpa,
+            default_voxel_size_um=args.voxel_size_um,
+            sort_by_load=True,
+        )
     else:
         raise ValueError("Provide either --manifest-json or --states")
-
-    state_specs.sort(
-        key=lambda s: (str(s["material"]), str(s["beamline"]), float(s["load_value"]))  # type: ignore[arg-type]
-    )
 
     # Identify lowest-load reference real validation patches per (material, beamline)
     rng = np.random.default_rng(args.seed)
@@ -592,18 +566,17 @@ def main() -> None:
     manifest_fallback_root = args.manifest_json.parent if args.manifest_json is not None else None
 
     for spec in state_specs:
-        st = str(spec["state"])
-        mat = str(spec["material"])
-        beam = str(spec["beamline"])
-        lv = float(spec["load_value"])  # type: ignore[arg-type]
-        pdir_hint = str(spec["patch_dir_name"]) if spec.get("patch_dir_name") else None
+        st = spec.state
+        mat = spec.material
+        beam = spec.beamline
+        lv = spec.load_value
         split_dir = resolve_patch_split_dir(
             args.data_root,
             st,
             args.patch_size,
             args.version,
             "val",
-            patch_dir_name=pdir_hint,
+            patch_dir_name=spec.patch_dir_name,
             fallback_root=manifest_fallback_root,
         )
         vols = load_split_patches(split_dir, expected_shape=expected_shape)
@@ -619,10 +592,10 @@ def main() -> None:
             lowest_state_by_group[(mat, beam)] = st
             lowest_load_by_group[(mat, beam)] = lv
 
-    # Build strictly non-heldout PCHIP solid-fraction curves per (material, beamline) for blind affine_z_squash_pchip
-    specs_by_group_all: dict[tuple[str, str], list[dict[str, object]]] = {}
+    # Build non-heldout PCHIP solid-fraction curves per (material, beamline) for blind affine_z_squash_pchip
+    specs_by_group_all: dict[tuple[str, str], list[ScanSpec]] = {}
     for sp in state_specs:
-        specs_by_group_all.setdefault((str(sp["material"]), str(sp["beamline"])), []).append(sp)
+        specs_by_group_all.setdefault((sp.material, sp.beamline), []).append(sp)
 
     blind_pchip_sf_by_state: dict[str, float] = {}
     for (mat, beam), grp_specs in specs_by_group_all.items():
@@ -630,22 +603,18 @@ def main() -> None:
         ref_lv_g = lowest_load_by_group[(mat, beam)]
         non_held_pairs: dict[float, float] = {}
         for sp_g in grp_specs:
-            st_g = str(sp_g["state"])
-            if st_g not in heldout_set:
-                lv_g = float(sp_g["load_value"])  # type: ignore[arg-type]
-                non_held_pairs[lv_g] = float((real_cache[st_g] >= 1).mean())
+            if sp_g.state not in heldout_set:
+                non_held_pairs[sp_g.load_value] = float((real_cache[sp_g.state] >= 1).mean())
         if not non_held_pairs:
             non_held_pairs[ref_lv_g] = float((real_cache[ref_st_g] >= 1).mean())
         nh_lvs = np.asarray(sorted(non_held_pairs.keys()), dtype=np.float64)
         nh_sfs = np.asarray([non_held_pairs[k] for k in nh_lvs], dtype=np.float64)
         for sp_g in grp_specs:
-            st_g = str(sp_g["state"])
-            lv_g = float(sp_g["load_value"])  # type: ignore[arg-type]
             if nh_lvs.size >= 2:
-                pred_nh_sf = float(PchipInterpolator(nh_lvs, nh_sfs)(lv_g))
+                pred_nh_sf = float(PchipInterpolator(nh_lvs, nh_sfs)(sp_g.load_value))
             else:
                 pred_nh_sf = float(nh_sfs[0])
-            blind_pchip_sf_by_state[st_g] = float(np.clip(pred_nh_sf, 1e-3, 0.95))
+            blind_pchip_sf_by_state[sp_g.state] = float(np.clip(pred_nh_sf, 1e-3, 0.95))
 
     # Optional: Virtual compression of real lowest-load scans via DDIM ODE inversion and/or Lagrangian slab DDIM
     virtual_cache_by_state: dict[str, np.ndarray] = {}
@@ -694,14 +663,12 @@ def main() -> None:
             ref_st = lowest_state_by_group[(mat, beam)]
             ref_lv = lowest_load_by_group[(mat, beam)]
             ref_vols = real_cache[ref_st]
-            target_lvs = list(
-                dict.fromkeys([ref_lv, *[float(sp["load_value"]) for sp in grp_specs]])  # type: ignore[arg-type]
-            )
+            target_lvs = list(dict.fromkeys([ref_lv, *[sp.load_value for sp in grp_specs]]))
             vc_extrap_by_group[(mat, beam)] = check_load_extrapolation(
                 target_lvs, float(vc_cfg["load_min"]), float(vc_cfg["load_max"])  # type: ignore[index]
             )
             mat_id = resolve_material_id(mat) if vc_num_materials > 1 else 0
-            vox_um = float(grp_specs[0]["voxel_size_um"])  # type: ignore[arg-type]
+            vox_um = grp_specs[0].voxel_size_um
             if args.include_virtual_compression:
                 vc_map = virtual_compress_volumes(
                     model=vc_active,
@@ -721,16 +688,14 @@ def main() -> None:
                 )
                 vc_same_load_by_group[(mat, beam)] = vc_map[ref_lv]
                 for sp in grp_specs:
-                    st_k = str(sp["state"])
-                    lv_k = float(sp["load_value"])  # type: ignore[arg-type]
-                    virtual_cache_by_state[st_k] = vc_map[lv_k]
+                    virtual_cache_by_state[sp.state] = vc_map[sp.load_value]
 
             if args.include_lagrangian_slab:
                 tall_src = tall_ref_cache[ref_st]
                 for sp in grp_specs:
-                    st_k = str(sp["state"])
-                    lv_k = float(sp["load_value"])  # type: ignore[arg-type]
-                    raw_sz = sp.get("strain_z")
+                    st_k = sp.state
+                    lv_k = sp.load_value
+                    raw_sz = sp.strain_z
                     gen_sfs = [
                         float(
                             (
@@ -751,8 +716,8 @@ def main() -> None:
                     elif gen_sfs:
                         target_sf_k = float(np.clip(np.mean(gen_sfs), 1e-3, 0.95))
                         target_source = "porousdiff_blind"
-                    elif raw_sz is not None and np.isfinite(float(raw_sz)) and 0.0 <= float(raw_sz) < 0.90:  # type: ignore[arg-type]
-                        comp_ratio_k = max(0.15, 1.0 - float(raw_sz))  # type: ignore[arg-type]
+                    elif raw_sz is not None and np.isfinite(raw_sz) and 0.0 <= raw_sz < 0.90:
+                        comp_ratio_k = max(0.15, 1.0 - raw_sz)
                         target_source = "mechanical_strain_z"
                     else:
                         target_sf_k = blind_pchip_sf_by_state[st_k]
@@ -817,12 +782,12 @@ def main() -> None:
     orthoslices_dir.mkdir(parents=True, exist_ok=True)
 
     for spec in state_specs:
-        st = str(spec["state"])
-        mat = str(spec["material"])
-        beam = str(spec["beamline"])
-        lv = float(spec["load_value"])  # type: ignore[arg-type]
-        vox = float(spec["voxel_size_um"])  # type: ignore[arg-type]
-        n_ph = int(spec["num_phases"])  # type: ignore[arg-type]
+        st = spec.state
+        mat = spec.material
+        beam = spec.beamline
+        lv = spec.load_value
+        vox = spec.voxel_size_um
+        n_ph = spec.num_phases
         is_heldout = st in heldout_set
 
         real_vols = real_cache[st]

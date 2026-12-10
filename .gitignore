@@ -219,6 +219,8 @@ results/
 *.npz
 *.tif
 *.tiff
+!tests/fixtures/
+!tests/fixtures/**
 
 # HPC logs
 logs/

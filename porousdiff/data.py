@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import random
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -40,11 +41,7 @@ def default_project_root() -> Path:
 
 
 def resolve_scan_load_value(scan: Mapping[str, object], use_stress_kpa: bool) -> float:
-    """Extract physical load or calibrated compressive stress (`kPa`) without unit mixing.
-
-    Preserves `0.0 kPa` accurately and raises `ValueError` if the requested unit field
-    is missing (`None`) on `scan`.
-    """
+    """Extract physical load or calibrated compressive stress (`kPa`) without unit mixing."""
     st = str(scan.get("state", "<unknown>"))
     if use_stress_kpa:
         val = scan.get("stress_kpa")
@@ -53,12 +50,274 @@ def resolve_scan_load_value(scan: Mapping[str, object], use_stress_kpa: bool) ->
                 f"use_stress_kpa=True, but scan {st!r} has stress_kpa=None. "
                 "Ensure all manifest scans carry calibrated stress_kpa."
             )
-        return float(val)  # type: ignore[arg-type]
+        if not isinstance(val, (int, float, str)):
+            raise TypeError(f"Invalid stress_kpa={val!r} on scan {st!r}")
+        return float(val)
 
     val_mv = scan.get("load_mv_per_v")
     if val_mv is None:
         raise ValueError(f"use_stress_kpa=False, but scan {st!r} has load_mv_per_v=None.")
-    return float(val_mv)  # type: ignore[arg-type]
+    if not isinstance(val_mv, (int, float, str)):
+        raise TypeError(f"Invalid load_mv_per_v={val_mv!r} on scan {st!r}")
+    return float(val_mv)
+
+
+def _as_float(val: object, default: float = 0.0) -> float:
+    if isinstance(val, (int, float, str)):
+        return float(val)
+    return float(default)
+
+
+def _as_int(val: object, default: int = 0) -> int:
+    if isinstance(val, (int, float, str)):
+        return int(val)
+    return int(default)
+
+
+@dataclass(frozen=True)
+class ScanSpec:
+    """Typed metadata for one compression scan."""
+
+    state: str
+    material: str
+    beamline: str
+    load_value: float
+    load_unit: str = "kPa"
+    voxel_size_um: float = 1.0
+    num_phases: int = 2
+    patch_dir_name: str | None = None
+    patch_dir: str | None = None
+    strain_z: float | None = None
+    is_repeat: bool = False
+
+    @property
+    def used_stress_kpa(self) -> bool:
+        return self.load_unit == "kPa"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "state": self.state,
+            "material": self.material,
+            "beamline": self.beamline,
+            "load_value": self.load_value,
+            "load_unit": self.load_unit,
+            "used_stress_kpa": self.used_stress_kpa,
+            "voxel_size_um": self.voxel_size_um,
+            "num_phases": self.num_phases,
+            "patch_dir_name": self.patch_dir_name,
+            "patch_dir": self.patch_dir,
+            "strain_z": self.strain_z,
+            "is_repeat": self.is_repeat,
+        }
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, object]) -> ScanSpec:
+        used_kpa = bool(raw.get("used_stress_kpa", str(raw.get("load_unit", "")).lower() == "kpa"))
+        unit_raw = raw.get("load_unit")
+        if used_kpa:
+            unit = "kPa"
+        elif unit_raw:
+            unit = str(unit_raw)
+        else:
+            unit = "mV/V"
+        sz = raw.get("strain_z")
+        pdir = raw.get("patch_dir")
+        pname = raw.get("patch_dir_name")
+        return cls(
+            state=str(raw["state"]),
+            material=str(raw.get("material", "virgin_carbon")),
+            beamline=str(raw.get("beamline", "primary")),
+            load_value=_as_float(raw.get("load_value"), 0.0),
+            load_unit=unit,
+            voxel_size_um=_as_float(raw.get("voxel_size_um", raw.get("effective_voxel_size_um")), 1.0),
+            num_phases=_as_int(raw.get("num_phases"), 2),
+            patch_dir_name=str(pname) if pname else None,
+            patch_dir=str(pdir) if pdir else None,
+            strain_z=float(sz) if isinstance(sz, (int, float, str)) else None,
+            is_repeat=bool(raw.get("is_repeat", raw.get("is_repeat_or_secondary", False))),
+        )
+
+    def __getitem__(self, key: str) -> object:
+        return self.to_dict()[key]
+
+    def get(self, key: str, default: object = None) -> object:
+        return self.to_dict().get(key, default)
+
+
+def parse_state_entries(
+    entries: Sequence[str] | None,
+    states_json: Path | None = None,
+    default_states: Mapping[str, float] | None = None,
+) -> dict[str, float]:
+    """Parse `state=load` or `state` CLI entries or a JSON mapping into `{state: load_value}`."""
+    import json
+    from porousdiff.preprocessing import parse_load_value
+
+    if states_json is not None:
+        raw = json.loads(Path(states_json).read_text())
+        return {str(k): _as_float(v) for k, v in raw.items()}
+    if not entries:
+        return {str(k): float(v) for k, v in (default_states or {}).items()}
+
+    mapping: dict[str, float] = {}
+    for item in entries:
+        if "=" in item:
+            name, val_s = item.split("=", 1)
+            mapping[name.strip()] = float(val_s.strip())
+        else:
+            name = item.strip()
+            mapping[name] = parse_load_value(name)
+    return mapping
+
+
+def load_scan_specs(
+    manifest_json: Path | None = None,
+    data_root: Path | None = None,
+    states: Sequence[str] | None = None,
+    states_json: Path | None = None,
+    include_states: Sequence[str] | set[str] | None = None,
+    exclude_states: Sequence[str] | set[str] | None = None,
+    include_repeats: bool = False,
+    beamline: str = "",
+    use_stress_kpa: bool = False,
+    default_material: str = "auto",
+    default_voxel_size_um: float = 1.0,
+    min_scans: int = 1,
+    sort_by_load: bool = False,
+) -> tuple[list[ScanSpec], int, float, bool]:
+    """Load typed `ScanSpec` records from `bundle_manifest.json` or `--states` / `--states-json`.
+
+    Returns `(specs, max_num_phases, ref_voxel_size_um, effective_use_stress_kpa)`.
+    """
+    import json
+    from porousdiff.preprocessing import infer_material_name
+
+    if manifest_json is not None:
+        manifest = json.loads(Path(manifest_json).read_text())
+        all_scans: list[Mapping[str, object]] = list(manifest.get("scans", []))
+        inc_resolved = resolve_manifest_state_subset(
+            all_scans,
+            sorted(include_states) if include_states is not None else None,
+            "--include-states",
+        )
+        exc_resolved = resolve_manifest_state_subset(
+            all_scans,
+            sorted(exclude_states) if exclude_states is not None else None,
+            "--exclude-states",
+        )
+
+        filtered_scans: list[Mapping[str, object]] = []
+        for scan in all_scans:
+            st = str(scan["state"])
+            sc_beam = str(scan.get("beamline", "primary"))
+            if beamline and sc_beam != beamline:
+                continue
+            if not include_repeats and bool(scan.get("is_repeat_or_secondary", False)):
+                if inc_resolved is None or st not in inc_resolved:
+                    continue
+            if inc_resolved is not None and st not in inc_resolved:
+                continue
+            if exc_resolved is not None and st in exc_resolved:
+                continue
+            filtered_scans.append(scan)
+
+        if len(filtered_scans) < min_scans:
+            raise ValueError(
+                f"Manifest filtering yielded < {min_scans} states ({len(filtered_scans)} found)"
+            )
+
+        eff_use_kpa = bool(use_stress_kpa)
+        units_seen = {str(sc.get("load_unit", "mv_per_v")).lower() for sc in filtered_scans}
+        beams_seen = {str(sc.get("beamline", "primary")) for sc in filtered_scans}
+        all_have_kpa = all(sc.get("stress_kpa") is not None for sc in filtered_scans)
+
+        if eff_use_kpa and not all_have_kpa:
+            missing = [str(sc["state"]) for sc in filtered_scans if sc.get("stress_kpa") is None]
+            raise ValueError(
+                f"--use-stress-kpa requested, but manifest scans lack calibrated stress_kpa: {missing}. "
+                "Supply --kpa-per-mvv / --punch-diameter-mm or stress_kpa in --loads-csv."
+            )
+
+        if not eff_use_kpa and (len(units_seen) > 1 or len(beams_seen) > 1):
+            if all_have_kpa:
+                print(
+                    f"Notice: Multi-unit ({sorted(units_seen)}) or multi-beamline ({sorted(beams_seen)}) "
+                    "manifest detected; automatically conditioning on calibrated stress_kpa.",
+                    flush=True,
+                )
+                eff_use_kpa = True
+            else:
+                missing = [str(sc["state"]) for sc in filtered_scans if sc.get("stress_kpa") is None]
+                raise ValueError(
+                    f"Cannot mix uncalibrated load units {sorted(units_seen)} or beamlines {sorted(beams_seen)} "
+                    f"without stress_kpa (missing on {missing}). Calibrate stress_kpa via --kpa-per-mvv, "
+                    "--punch-diameter-mm, or --loads-csv before multi-rig training."
+                )
+
+        specs: list[ScanSpec] = []
+        max_phases = 2
+        vox_list: list[float] = []
+        manifest_default_vox = _as_float(manifest.get("effective_voxel_size_um"), default_voxel_size_um)
+        eff_root = Path(data_root) if data_root is not None else Path(manifest_json).parent
+
+        for scan in filtered_scans:
+            st = str(scan["state"])
+            load_val = resolve_scan_load_value(scan, eff_use_kpa)
+            eff_vox = _as_float(scan.get("effective_voxel_size_um"), manifest_default_vox)
+            n_ph = _as_int(scan.get("num_phases"), 2)
+            max_phases = max(max_phases, n_ph)
+            vox_list.append(eff_vox)
+
+            pname = str(scan["patch_dir_name"]) if scan.get("patch_dir_name") else None
+            pdir_path = (eff_root / pname) if pname else None
+            raw_sz = scan.get("strain_z")
+
+            specs.append(
+                ScanSpec(
+                    state=st,
+                    material=str(scan.get("material", "virgin_carbon")),
+                    beamline=str(scan.get("beamline", "primary")),
+                    load_value=load_val,
+                    load_unit="kPa" if eff_use_kpa else "mV/V",
+                    voxel_size_um=eff_vox,
+                    num_phases=n_ph,
+                    patch_dir_name=pname,
+                    patch_dir=str(pdir_path) if (pdir_path and pdir_path.is_dir()) else None,
+                    strain_z=float(raw_sz) if isinstance(raw_sz, (int, float, str)) else None,
+                    is_repeat=bool(scan.get("is_repeat_or_secondary", False)),
+                )
+            )
+
+        if sort_by_load:
+            specs.sort(key=lambda s: (s.material, s.beamline, s.load_value))
+        ref_vox = float(np.median(vox_list)) if vox_list else float(default_voxel_size_um)
+        return specs, max_phases, ref_vox, eff_use_kpa
+
+    parsed = parse_state_entries(states, states_json=states_json)
+    if len(parsed) < min_scans:
+        raise ValueError(f"State specification yielded < {min_scans} states ({len(parsed)} found)")
+
+    unit = "kPa" if use_stress_kpa else "mV/V"
+    specs = []
+    max_phases = 2
+    for st, lv in parsed.items():
+        mat = infer_material_name(st) if default_material == "auto" else default_material
+        n_ph = 3 if mat != "virgin_carbon" else 2
+        max_phases = max(max_phases, n_ph)
+        specs.append(
+            ScanSpec(
+                state=st,
+                material=mat,
+                beamline=beamline or "primary",
+                load_value=float(lv),
+                load_unit=unit,
+                voxel_size_um=float(default_voxel_size_um),
+                num_phases=n_ph,
+            )
+        )
+    if sort_by_load:
+        specs.sort(key=lambda s: (s.material, s.beamline, s.load_value))
+    return specs, max_phases, float(default_voxel_size_um), bool(use_stress_kpa)
 
 
 def resolve_checkpoint_path(
@@ -437,7 +696,7 @@ class MultiElectrodePatchDataset(Dataset):
     def __init__(
         self,
         data_root: Path,
-        scan_specs: Sequence[Mapping[str, object]],
+        scan_specs: Sequence[ScanSpec | Mapping[str, object]],
         split: str,
         patch_size: int = 96,
         version: str = "carbon_calibrated_v1",
@@ -469,18 +728,24 @@ class MultiElectrodePatchDataset(Dataset):
         self.state_counts: dict[str, int] = {}
         self.material_counts: dict[str, int] = {}
 
-        for group_idx, spec in enumerate(scan_specs):
-            state_name = str(spec["state"])
-            load_val = float(spec["load_value"])  # type: ignore[arg-type]
-            mat_id = resolve_material_id(spec.get("material", "virgin_carbon"))  # type: ignore[arg-type]
+        for group_idx, raw_spec in enumerate(scan_specs):
+            spec = raw_spec if isinstance(raw_spec, ScanSpec) else ScanSpec.from_mapping(raw_spec)
+            state_name = spec.state
+            load_val = spec.load_value
+            mat_id = resolve_material_id(spec.material)
             mat_name = ID_TO_MATERIAL[mat_id]
-            vox_um = float(spec.get("voxel_size_um", 1.0))  # type: ignore[arg-type]
+            vox_um = spec.voxel_size_um
 
-            if "patch_dir" in spec and spec["patch_dir"] is not None:
-                split_dir = Path(str(spec["patch_dir"])) / split
+            if spec.patch_dir is not None:
+                split_dir = Path(spec.patch_dir) / split
             else:
                 split_dir = resolve_patch_split_dir(
-                    self.data_root, state_name, patch_size, version, split
+                    self.data_root,
+                    state_name,
+                    patch_size,
+                    version,
+                    split,
+                    patch_dir_name=spec.patch_dir_name,
                 )
 
             arr = load_split_patches(split_dir, expected_shape=expected_shape)
