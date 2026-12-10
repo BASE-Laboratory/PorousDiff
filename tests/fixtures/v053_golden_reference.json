@@ -2633,63 +2633,88 @@
   "pipeline": {
     "patch_hashes": {
       "DLS_I12__TiO2_0p012mVV": {
-        "train_patches_sha256": "ffb17fa69005bb91eaeeec06011435426a8465e7b7d038c93e021b91a0878d34",
-        "val_patches_sha256": "cc27a543b5b849013f97d6367ce9cf575972370a2da6fe2a02539e5e7a04d925",
-        "val_tall_patches_sha256": "e71cc8f462b68f3f6dde061c43054d759ad3e8244bb3f790cc74bd373ffa3dbe"
+        "train_patches_sha256": "2b71b2958770214294771a8e9755aa4da97d2048a2c32037feb0805ddcfbd5a8",
+        "val_patches_sha256": "e760f73689f5a5c035c0ae64071230b68d57816c7b7f2e0464d30eb135981770",
+        "val_tall_patches_sha256": "7746a04920317eafd7ce0e4eb49d980cce95ac61c6b64820a17ff8b8bfc6fc2d"
       },
       "DLS_I12__TiO2_0p026mVV": {
-        "train_patches_sha256": "5ee5dd76820ec58839bfd32af89b82de96cc0dec471d5a4d88f445014baa0e3b",
-        "val_patches_sha256": "89f602e9da013e44a251af9bafe6b9caa971584c81ce24b9a356a991a44be5d0",
-        "val_tall_patches_sha256": "b58dc5cf4e9390b863fcd7c00bc2a0f5889aae9540d4f7cf03146089bfc907d6"
+        "train_patches_sha256": "7abf081dd1ed625144e80ae49ba54e46116a11f5b26faa914f252bb83d0b3d3b",
+        "val_patches_sha256": "e7d68da8f5859c287506c94961ab3d10967926bf5c7d9daf85368430d1895e9b",
+        "val_tall_patches_sha256": "dda95009f02becea919dd4f264ea1a949e08c38a80e8475053869a3b6a63f1d5"
       },
       "DLS_I12__TiO2_0p045mVV": {
-        "train_patches_sha256": "1150abb97c2379e8d36e5c2b45f11a165c093d7af6a4bc339fe127f2a7715f29",
-        "val_patches_sha256": "9482a9e4b9186ab7c672a1dee0cc3bfab0986f1f5d6b1c12c076c9c3e3f9e7af",
-        "val_tall_patches_sha256": "729ab2543b287ad17409f24bacd0bc420765c82fe1bdd2d59a5f8d5768e60e3f"
+        "train_patches_sha256": "e4c61fee551964aacfd017b548923a9d4483b98cc180f813d39e71fb42687dd7",
+        "val_patches_sha256": "f008e1694572562115bc392f2673edfacaf0a6ecea206585375b94e07e79d2f1",
+        "val_tall_patches_sha256": "96a39d9dec4f742d49473a351b923813c9917985853120689206322f877b8b55"
       },
       "DLS_I12__Virgin_0p010mVV": {
-        "train_patches_sha256": "b65af8112dd92b95f36bcca7f87e61c545493d22a30e5e12b5ccacb3fed63748",
-        "val_patches_sha256": "87b243666351eb9461a26e5d2525a60ae3079a2f991e6c62e0c83048a0f5dc80",
-        "val_tall_patches_sha256": "cade66dff796227a02985ff4649a00bb268777620cf368de62ebb86a5814801e"
+        "train_patches_sha256": "a08094fae7266961f30b1e3a185de9798310a9872dfeb15864e70523b3aebed0",
+        "val_patches_sha256": "7998959e112153c5bdc055a20f4f0da744a3af32b45fc75c642d58cfcd96595b",
+        "val_tall_patches_sha256": "45a4b34b4022f7a1cadaa7d6465ea88019d5a2915b99c1b1daa9c7831d2b454e"
       },
       "DLS_I12__Virgin_0p040mVV": {
-        "train_patches_sha256": "c44ad0953cdba60dbdc9d5cf427e1b0aaf3d14cff286cfc4a3b5ec6f924439cb",
-        "val_patches_sha256": "9d2ba3c84a9254f7c4a255a5f9bf5baaf3f713c56e5421f7780677d9dae32e80",
-        "val_tall_patches_sha256": "c0ee66419a4dd0074f3f36b76832e27b9bce52c2ea8ee050f590d56630c07cbc"
+        "train_patches_sha256": "64160032a43b9e2e2aa4b13fd3428e8c07925ac2b0d1607abf0d4aa4751f0966",
+        "val_patches_sha256": "44f1d32c9eb8f34f3dcc5439c05340f55cff0eeea95fb2852dd3f7dea8dcae8d",
+        "val_tall_patches_sha256": "6a459338b16f315414c0e8f38f7e09258ec8134d4ea38ca3229f5fba7f72bda5"
       }
     },
-    "generated_samples_hashes": {},
+    "sample_prob_probes": [
+      1.0,
+      0.2084594,
+      0.5348286,
+      0.2458024,
+      0.2103257,
+      0.5724291,
+      0.4791743,
+      0.857682,
+      0.2170898,
+      0.6476362,
+      0.9964371,
+      0.5811895,
+      0.3526834,
+      0.912524,
+      0.6084843,
+      0.2583976,
+      1.0,
+      0.2783341,
+      0.0,
+      0.0,
+      0.6051255,
+      0.5279059,
+      0.8334036,
+      0.4966517
+    ],
     "manifest_summary": {
       "DLS_I12__TiO2_0p012mVV": {
         "material": "tio2_anode",
         "stress_kpa": 102.0,
         "num_phases": 3,
         "split_mode_used": "z",
-        "clean_solid_fraction_mean": 0.138533,
-        "clean_coating_fraction_mean": 5e-05
+        "clean_solid_fraction_mean": 0.138644,
+        "clean_coating_fraction_mean": 0.109646
       },
       "DLS_I12__TiO2_0p026mVV": {
         "material": "tio2_anode",
         "stress_kpa": 221.0,
         "num_phases": 3,
         "split_mode_used": "z",
-        "clean_solid_fraction_mean": 0.203173,
-        "clean_coating_fraction_mean": 0.000193
+        "clean_solid_fraction_mean": 0.203398,
+        "clean_coating_fraction_mean": 0.160268
       },
       "DLS_I12__TiO2_0p045mVV": {
         "material": "tio2_anode",
         "stress_kpa": 382.5,
         "num_phases": 3,
         "split_mode_used": "z",
-        "clean_solid_fraction_mean": 0.277133,
-        "clean_coating_fraction_mean": 9.3e-05
+        "clean_solid_fraction_mean": 0.277276,
+        "clean_coating_fraction_mean": 0.217369
       },
       "DLS_I12__Virgin_0p010mVV": {
         "material": "virgin_carbon",
         "stress_kpa": 85.0,
         "num_phases": 2,
         "split_mode_used": "z",
-        "clean_solid_fraction_mean": 0.129125,
+        "clean_solid_fraction_mean": 0.130005,
         "clean_coating_fraction_mean": 0.0
       },
       "DLS_I12__Virgin_0p040mVV": {
@@ -2697,47 +2722,51 @@
         "stress_kpa": 340.0,
         "num_phases": 2,
         "split_mode_used": "z",
-        "clean_solid_fraction_mean": 0.258749,
+        "clean_solid_fraction_mean": 0.258793,
         "clean_coating_fraction_mean": 0.0
       }
     },
     "eval_heldout_tio2_0p026": {
-      "real_solid_fraction": 0.185546875,
-      "real_ssa_pore_coating_mc": 1.0136669009685323e-05,
-      "real_geodesic_tortuosity_z": 1.0315581423648887,
+      "real_solid_fraction": 0.205810546875,
+      "real_ssa_pore_coating_mc": 0.1095505736886153,
+      "real_geodesic_tortuosity_z": 1.0454759619734577,
       "methods": {
         "noop_uncompressed": {
-          "s2_rmse": 0.019825193099677563,
-          "solid_fraction": 0.1497802734375,
-          "ssa_pore_coating_mc": 0.0
+          "s2_rmse": 0.023961189202964306,
+          "solid_fraction": 0.157470703125,
+          "ssa_pore_coating_mc": 0.08700966725582271
         },
         "affine_z_squash_pchip": {
-          "s2_rmse": 0.006753930123522878,
-          "solid_fraction": 0.196533203125,
-          "ssa_pore_coating_mc": 0.0
+          "s2_rmse": 0.007559453370049596,
+          "solid_fraction": 0.209716796875,
+          "ssa_pore_coating_mc": 0.1104344765256216
         },
         "affine_z_squash": {
-          "s2_rmse": 0.005197856808081269,
-          "solid_fraction": 0.185546875,
-          "ssa_pore_coating_mc": 0.0
+          "s2_rmse": 0.006638047285377979,
+          "solid_fraction": 0.205810546875,
+          "ssa_pore_coating_mc": 0.11008575954865778
         },
         "pillar_pore_deletion": {
-          "s2_rmse": 0.005847407504916191,
-          "solid_fraction": 0.18408203125,
-          "ssa_pore_coating_mc": 0.0
+          "s2_rmse": 0.00918605038896203,
+          "solid_fraction": 0.205322265625,
+          "ssa_pore_coating_mc": 0.12453973948046564
         },
         "porousdiff": {
-          "s2_rmse": 0.24396809190511703,
+          "s2_rmse": 0.2363463193178177,
           "solid_fraction": 0.521728515625,
           "ssa_pore_coating_mc": 0.11091235951522443
         }
       }
     },
-    "clamping_tio2_porousdiff": {
-      "optimal_load": 382.5,
-      "optimal_fom": 1.016604,
-      "optimal_load_asr": 382.5,
-      "min_asr_ohm_cm2": 0.898388
+    "clamping_tio2": {
+      "real_optimal_load": 382.5,
+      "real_optimal_fom": 0.928165,
+      "real_optimal_load_asr": 382.5,
+      "real_min_asr_ohm_cm2": 1.181219,
+      "pd_optimal_load": 382.5,
+      "pd_optimal_fom": 0.808628,
+      "pd_optimal_load_asr": 382.5,
+      "pd_min_asr_ohm_cm2": 0.898388
     }
   }
 }
