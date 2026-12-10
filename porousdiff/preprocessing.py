@@ -1,4 +1,4 @@
-"""Physics-consistent XCT segmentation, artifact gating, and stratified 3D patch extraction."""
+"""XCT circular punch masking, 2/3-phase thresholding, Z-slice filtering, and 3D patch streaming."""
 
 from __future__ import annotations
 
@@ -301,13 +301,7 @@ def compute_pore_referenced_delta(
 
 
 def _plateau_isodata_threshold(vals: np.ndarray, nbins: int = 512) -> float:
-    """Compute a gap-centered Otsu threshold refined to the half-maximum class midpoint.
-
-    Standard `skimage.filters.threshold_otsu` selects the *leftmost* histogram bin on
-    empty intensity gaps and shifts toward the dominant mode under 90%+ class imbalance.
-    Centering the optimal Otsu plateau and refining via 1D IsoData yields the unbiased
-    50% partial-volume iso-contour `0.5 * (mu_low + mu_high)` for Paganin XCT interfaces.
-    """
+    """Compute a gap-centred Otsu threshold refined by 3 iterations of 1D IsoData (`0.5 * (mu_low + mu_high)`)."""
     hist, bin_edges = np.histogram(vals, bins=nbins)
     hist_f = hist.astype(np.float64)
     centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
@@ -367,13 +361,7 @@ def calibrate_multiphase_thresholds(
     sigma: float = 32.0,
     fixed_delta_carbon: float | None = None,
 ) -> tuple[float, float]:
-    """Calibrate `(delta_carbon, delta_coating)` thresholds for 3-phase coated electrodes.
-
-    Gating above `4 * pore_std` isolates solid voxels (`carbon_fiber + active_coating`)
-    from the 80–95% pore background so `delta_coating` cleanly splits carbon (`Z=6`) vs
-    high-Z coating (`TiO2`/`CuHCF`), and `delta_carbon` lands on the unbiased 50%
-    partial-volume midpoint between pore and carbon without high-Z skew.
-    """
+    """Calibrate `(delta_carbon, delta_coating)` thresholds for 3-phase coated electrodes."""
     pooled: list[np.ndarray] = []
     pore_stds: list[float] = []
     rng = np.random.default_rng(0)
@@ -664,7 +652,7 @@ def segment_slice_multiphase(
     if delta_carbon <= 0:
         raise ValueError("delta_carbon must be positive")
     if delta_coating is not None and delta_coating <= delta_carbon:
-        raise ValueError("delta_coating must be strictly greater than delta_carbon")
+        raise ValueError("delta_coating must be greater than delta_carbon")
 
     delta, pore_mode, pore_std = compute_pore_referenced_delta(
         image, roi_mask=roi_mask, sigma=sigma
@@ -1024,12 +1012,7 @@ def split_xy_positions_with_buffer(
     val_fraction: float = 0.2,
     buffer_px: int = 0,
 ) -> dict[str, list[tuple[int, int]]]:
-    """Partition `(y, x)` cylinder patch coordinates into strictly non-overlapping `train` and `val` sectors.
-
-    Used automatically when a heavily compressed electrode scan is thinner than `3 * raw_window`
-    in Z (where Z-slab splitting would either fail or bias `val` toward platen compaction),
-    guaranteeing zero shared voxels across splits while sampling the full clean Z thickness.
-    """
+    """Partition `(y, x)` cylinder patch coordinates into disjoint `train` and `val` sectors separated by a buffer."""
     if not 0.0 < val_fraction < 1.0:
         raise ValueError("val_fraction must be in (0, 1)")
     pts = list(xy_positions)

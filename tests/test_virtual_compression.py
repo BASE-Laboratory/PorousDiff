@@ -1,4 +1,4 @@
-"""Tests for conditional DDIM ODE virtual compression fidelity and seamless >patch_size^3 Hann MultiDiffusion tiling."""
+"""Tests for conditional DDIM virtual compression fidelity and >patch_size^3 Hann MultiDiffusion tiling."""
 
 from __future__ import annotations
 
@@ -108,7 +108,7 @@ def test_ddim_virtual_compression_trained_fidelity_and_target_shift() -> None:
     # 1. Same-load roundtrip preserves solid fibres (measured via solid Dice, not sparse background accuracy)
     assert fid_060["same_load_solid_dice"] > 0.85, f"Low roundtrip solid Dice: {fid_060}"
     assert fid_075["same_load_solid_dice"] > 0.85, f"Low roundtrip solid Dice: {fid_075}"
-    # 2. Target-load 300 kPa genuinely increases solid fraction vs 50 kPa
+    # 2. Target-load 300 kPa increases solid fraction vs 50 kPa
     assert sf_high_060 > sf_low + 0.015, f"Expected compaction at 0.60: {sf_low:.3f} -> {sf_high_060:.3f}"
     assert sf_high_075 > sf_low + 0.030, f"Expected stronger compaction at 0.75: {sf_low:.3f} -> {sf_high_075:.3f}"
     # 3. Compressed outputs retain specimen-specific XY structure (A vs B) rather than random resampling
@@ -116,7 +116,7 @@ def test_ddim_virtual_compression_trained_fidelity_and_target_shift() -> None:
     assert fid_075["xy_correlation_lift"] > 0.50, f"Expected specimen-specific XY lift: {fid_075}"
 
 
-def test_seamless_tiled_3d_multidiffusion() -> None:
+def test_tiled_3d_multidiffusion() -> None:
     torch.manual_seed(11)
     model = ContinuousLoadConditionedUNet(
         channels=(8, 16),

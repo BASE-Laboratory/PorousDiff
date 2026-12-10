@@ -1,9 +1,4 @@
-"""Multi-electrode, multi-phase, continuous stress & resolution conditioned 3D Diffusion UNet.
-
-Conditioning combines spatial input-channel concatenation with MONAI ResBlock additive
-time+condition bias embeddings (`class_embedding`), avoiding single-token cross-attention
-degeneracy and high-frequency scalar memorization across sparse synchrotron load series.
-"""
+"""Load- and material-conditioned 3D diffusion UNet, Zero-SNR schedule, EMA, and safetensors I/O."""
 
 from __future__ import annotations
 
@@ -30,12 +25,7 @@ except ImportError:  # pragma: no cover - legacy fallback for monai-generative<=
 
 
 def _enforce_zero_terminal_snr(betas: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Rescale beta schedule to have exact zero terminal SNR (Lin et al., WACV 2024).
-
-    Eliminates residual signal leakage at `t = T - 1` so sampling from zero-mean
-    Gaussian noise does not bias strongly porous microstructures (`~5-35%` solid)
-    upward toward `50%` solid fraction.
-    """
+    """Rescale a beta schedule to have zero signal-to-noise ratio at `t = T - 1` (Lin et al., 2024)."""
     alphas = 1.0 - betas
     alphas_cumprod = torch.cumprod(alphas, dim=0)
     alphas_bar_sqrt = alphas_cumprod.sqrt()
@@ -60,7 +50,7 @@ if "zero_snr_scaled_linear" not in NoiseSchedules:
 
     @NoiseSchedules.add_def(
         "zero_snr_scaled_linear",
-        "Zero-terminal-SNR scaled linear schedule for unbiased porous media generation",
+        "Zero-terminal-SNR scaled linear schedule for porous media generation",
     )
     def _zero_snr_scaled_linear(
         num_train_timesteps: int,
@@ -85,7 +75,7 @@ def build_noise_scheduler(
     schedule: str = "zero_snr_scaled_linear",
     prediction_type: str = "v_prediction",
 ) -> DDPMScheduler | DDIMScheduler:
-    """Construct a MONAI diffusion scheduler configured for unbiased porous volumes."""
+    """Build a MONAI DDPM or DDIM noise scheduler."""
     kind = sampler.lower()
     if kind == "ddpm":
         return DDPMScheduler(
@@ -271,7 +261,7 @@ def _validate_conditioned_unet_args(
     cfg_mode: str,
 ) -> None:
     if load_max <= load_min:
-        raise ValueError("load_max must be strictly greater than load_min")
+        raise ValueError("load_max must be greater than load_min")
     if conditioning_mode not in ("multiscale_fourier", "smooth_mlp", "legacy_crossattn"):
         raise ValueError(
             f"Unknown conditioning_mode {conditioning_mode!r}; "

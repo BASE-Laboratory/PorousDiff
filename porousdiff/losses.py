@@ -1,15 +1,4 @@
-"""Physics-informed 3D diffusion training objective & coating delamination diagnostics.
-
-Provides:
-  1. Closed-form single-step clean phase reconstruction `x0_hat` from `v_prediction` or `epsilon`
-     on Zero-Terminal-SNR schedules without numerical blow-up at `t = T - 1`.
-  2. `PhysicsInformedDiffusionLoss`: combines Min-SNR-gamma timestep-weighted diffusion MSE with
-     signal-weighted 3D interfacial gradient sharpness, hierarchical no-floating-coating support
-     enforcement (`ReLU(c_coating - c_solid)`), and solid-phase catalyst-to-scaffold loading
-     ratio conservation (`phi_coating / phi_solid`).
-  3. `compute_coating_retention_diagnostics`: checks experimental XCT states across increasing
-     compressive stress to quantify catalyst retention vs. mechanical spallation/delamination.
-"""
+"""Min-SNR diffusion loss, single-step x0_hat interface/support penalties, and coating-retention checks."""
 
 from __future__ import annotations
 
